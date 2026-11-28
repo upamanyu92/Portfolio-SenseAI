@@ -1152,6 +1152,11 @@ button { cursor: pointer; font-family: inherit; }
 
 .sector-card { grid-column: span 2; }
 
+/* Markets charts resize with their card (Chart.js needs a sized, positioned parent). */
+.chart-box { position: relative; width: 100%; min-width: 0; }
+.chart-box--sector { height: 260px; }
+.chart-box--fii { height: 220px; }
+
 .movers-table {
   width: 100%;
   border-collapse: collapse;
@@ -1542,3 +1547,93 @@ button { cursor: pointer; font-family: inherit; }
 }
 
 
+
+
+/* ═══════════════════════════════════════════════════════
+   MOBILE / NARROW SCREENS
+   Kept at the end so it wins over the desktop page-panel rules above.
+   The app shell is viewport-locked on desktop (each column scrolls); on phones the
+   page scrolls naturally, columns stack, and navigation moves to a bottom tab bar.
+   ═══════════════════════════════════════════════════════ */
+@media (max-width: 900px) {
+  html { font-size: 15px; -webkit-text-size-adjust: 100%; }
+
+  body {
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow: visible;
+    /* room for the fixed bottom tab bar */
+    padding-bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+
+  /* Header: logo mark + search + avatar, no overflow */
+  .header { gap: 0.6rem; padding: 0 0.85rem; height: 56px; }
+  .header-left { flex: 1; min-width: 0; gap: 0.7rem; }
+  .logo-text { display: none; }
+  .search-bar { flex: 1; width: auto; min-width: 0; }
+  .search-bar input { font-size: 16px; } /* 16px stops iOS zooming into the field */
+  .header-right { gap: 0.4rem; }
+
+  /* Bottom tab bar (reuses the header nav links) */
+  .header-nav {
+    display: flex;
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    z-index: 200;
+    margin: 0;
+    gap: 0;
+    justify-content: space-around;
+    padding: 0.35rem 0.25rem calc(0.35rem + env(safe-area-inset-bottom));
+    background: var(--bg-header);
+    border-top: 1px solid var(--border);
+    box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.5);
+  }
+  .header-nav .nav-link {
+    flex: 1;
+    min-width: 0;
+    text-align: center;
+    padding: 0.7rem 0.2rem;
+    font-size: 0.8rem;
+    border-radius: var(--radius-btn);
+  }
+  .header-nav .nav-link.active {
+    border-bottom: none;
+    padding-bottom: 0.7rem;
+    color: var(--accent-teal);
+    background: rgba(0, 212, 184, 0.1);
+  }
+
+  /* Dashboard: stack columns; the page scrolls instead of each column */
+  .page-panel,
+  .page-panel.dashboard,
+  .holdings-page, .markets-page, .account-page, .learn-page {
+    display: block;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+  .page-panel[hidden] { display: none !important; }
+  .column { overflow: visible; padding: 1rem 0.85rem; border-right: none; border-bottom: 1px solid var(--border); }
+  .column:last-child { border-bottom: none; }
+
+  /* Everything that was two-up becomes one column */
+  .middle-grid, .right-top-grid { grid-template-columns: 1fr; }
+  .holdings-card, .recs-card { min-width: 0; }
+  .card { min-width: 0; }
+  .logic-breakdown-wrap { max-height: none; }
+
+  /* Wide tables scroll inside their card, never the page */
+  .table-scroll { max-width: 100%; -webkit-overflow-scrolling: touch; }
+
+  /* Pages: tighter padding, controls wrap */
+  .page-content { padding: 1rem 0.85rem 1.5rem; }
+  .holdings-controls { flex-wrap: wrap; }
+  .filter-tabs { flex-wrap: wrap; }
+  .report-title { font-size: 1.5rem; }
+}
+
+@media (max-width: 380px) {
+  .header-right .icon-btn { display: none; }
+  .header-nav .nav-link { font-size: 0.74rem; }
+}
