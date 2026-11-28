@@ -25,6 +25,7 @@
   - `"cloud"` — generic OpenAI-compatible endpoint (`CLOUD_LLM_ENDPOINT` + `CLOUD_LLM_API_KEY`; default model `gemini-1.5-flash`). Response shape must be `{"analysis": {...}}` or inline JSON.
   - `"cloud"` (Anthropic) — activated when `ANTHROPIC_API_KEY` is set and `anthropic.com` appears in endpoint (or no endpoint given). Uses `/v1/messages` format with `content[].text` blocks; default model `claude-3-5-sonnet-latest`.
   - `"ollama"` — activated when `CLOUD_LLM_ENDPOINT` contains `"11434"` or `"ollama"` (no API key required). Uses `/api/generate` with `{"response": "..."}` shape; default model `gemma3:4b`.
+  - `"cloud"` (OpenAI-compatible) — activated when `CLOUD_LLM_ENDPOINT` ends in `/chat/completions` or is an SDK-style `/v1` base URL (e.g. NVIDIA NIM `https://integrate.api.nvidia.com/v1`, production's Nemotron). Sends `messages`, reads `choices[0].message.content` (ignores `reasoning_content`, strips `<think>` blocks). `CLOUD_LLM_ENABLE_THINKING` adds Nemotron's `chat_template_kwargs` only when set, because strict OpenAI-compatible servers reject unknown fields.
   - `"fallback"` — regex-based, no network call. This is a real product behavior, not just a test helper.
 - `_extract_analysis_payload()` handles both the legacy `{"analysis": {...}}` cloud shape and Anthropic `content[{type:"text"}]` blocks. `_parse_json_from_text_block()` recovers JSON wrapped in markdown/code fences.
 - Keep `AnalysisResult` in `app/schemas.py` aligned with analyzer output: `provider`, `tickers`, `sentiment_score`, `confidence_score`, `logic_breakdown`, `data_verifier`, `suggested_move`, `holdings`. The `Holding` model fields are: `name`, `instrument_type`, `quantity`, `isin` (opt), `category` (opt), `invested_value` (opt), `current_value` (opt), `source` (opt).
@@ -48,6 +49,8 @@
 - `.env.example` shows the core env vars: `REDIS_URL`, `CLOUD_LLM_ENDPOINT`, `CLOUD_LLM_API_KEY`, `CLOUD_LLM_MODEL`. `ANTHROPIC_API_KEY` is also supported when using the Anthropic provider.
 - `app/main.py` loads `.env.local` if present, otherwise `.env` (only the first file found is read; real environment variables always win). `.env.local` is git-ignored and must never be committed — deployments build from the repo, so a committed copy would leak dev settings into production. Use it for local Ollama or dev overrides; `.env.example` has a commented Ollama block to copy.
 - `render.yaml` defines three services: web (`gunicorn ... app.main:app`), worker (`arq app.worker.WorkerSettings`), and internal Redis. Keep web/worker changes compatible with that split deployment.
+- Production actually runs as one free Render web service with the worker embedded (`RUN_WORKER_IN_PROCESS=true`, started in `app/main.py`'s lifespan with its own Redis pool) plus a Render Key Value instance. Worker code must stay event-loop friendly: CPU-bound parsing runs via `asyncio.to_thread` in `app/worker.py`.
+- Deploys go only through `.github/workflows/deploy.yml` (Render auto-deploy is off). Non-secret runtime config lives in that workflow; the only secrets are the `NVIDIA_API_KEY` and `RENDER_API_KEY` repository secrets. Never commit keys or put them in `.env.example`, `render.yaml` or the workflow.
 - `WorkerSettings.max_jobs = 1` in `app/worker.py` is intentional; if you raise concurrency, review parser memory usage and job isolation first.
 
 ## Codebase-specific guardrails

@@ -1,3 +1,4 @@
+import asyncio
 import gc
 import os
 from pathlib import Path
@@ -28,8 +29,11 @@ async def process_holding_statement(_ctx: dict, file_bytes: Any, filename: str =
         if not isinstance(one_bytes, (bytes, bytearray)):
             continue
 
-        extracted = extract_text(file_bytes=bytes(one_bytes), extension=extension)
-        holdings = extract_holdings(file_bytes=bytes(one_bytes), extension=extension)
+        # Parsing is CPU-bound; run it off the event loop so an in-process worker
+        # (RUN_WORKER_IN_PROCESS) never stalls web requests or gunicorn heartbeats.
+        data = bytes(one_bytes)
+        extracted = await asyncio.to_thread(extract_text, file_bytes=data, extension=extension)
+        holdings = await asyncio.to_thread(extract_holdings, file_bytes=data, extension=extension)
 
         if extracted:
             extracted_chunks.append(extracted)

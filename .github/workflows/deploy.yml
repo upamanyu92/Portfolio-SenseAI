@@ -1,0 +1,158 @@
+name: Test and deploy
+
+# Tests run on every pull request and push. Pushes to main then deploy the exact tested
+# commit to Render. Render's own auto-deploy is kept off, so untested commits can't ship.
+#
+# Required repository secrets (Settings → Secrets and variables → Actions):
+#   NVIDIA_API_KEY  – NVIDIA API key for the Nemotron model (synced to Render as CLOUD_LLM_API_KEY)
+#   RENDER_API_KEY  – Render API key (Account settings → API Keys)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('test-{0}', github.ref) || 'production-deploy' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  RENDER_API: https://api.render.com/v1
+  RENDER_SERVICE_ID: srv-d7jr7d1f9bms73b28m30 # Portfolio-SenseAI web service
+  APP_URL: https://portfolio-senseai.onrender.com
+
+jobs:
+  backend-tests:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v
+
+  deploy:
+    name: Deploy to Render
+    needs: backend-tests
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: ${{ env.APP_URL }}
+    env:
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+    steps:
+      - name: Check required secrets
+        run: |
+          missing=0
+          [ -n "$RENDER_API_KEY" ] || { echo "::error::Repository secret RENDER_API_KEY is not set"; missing=1; }
+          [ -n "$NVIDIA_API_KEY" ] || { echo "::error::Repository secret NVIDIA_API_KEY is not set"; missing=1; }
+          exit $missing
+
+      - name: Keep Render auto-deploy off
+        # Actions is the only deploy path. Non-fatal so a Render API change can't block releases;
+        # if it warns, switch Auto-Deploy off under the service's Settings → Build & Deploy.
+        continue-on-error: true
+        run: |
+          curl -fsS -X PATCH "$RENDER_API/services/$RENDER_SERVICE_ID" \
+            -H "Authorization: Bearer $RENDER_API_KEY" -H "Content-Type: application/json" \
+            -d '{"autoDeploy":"no"}' -o /dev/null \
+          || echo "::warning::Could not turn off Render auto-deploy; do it in the Render dashboard."
+
+      - name: Sync configuration to Render
+        env:
+          # Non-secret runtime config lives here, versioned with the code that uses it.
+          REDIS_URL: redis://red-dc5du4uc6qcc738nndtg:6379 # portfoliosense-queue (internal URL)
+          RUN_WORKER_IN_PROCESS: "true"
+          CLOUD_LLM_ENDPOINT: https://integrate.api.nvidia.com/v1
+          CLOUD_LLM_MODEL: nvidia/nemotron-3.5-lightning-30b-a3b
+          CLOUD_LLM_ENABLE_THINKING: "false"
+        run: |
+          set -euo pipefail
+          put_env() {
+            jq -n --arg v "$2" '{value: $v}' | curl -fsS -X PUT \
+              "$RENDER_API/services/$RENDER_SERVICE_ID/env-vars/$1" \
+              -H "Authorization: Bearer $RENDER_API_KEY" -H "Content-Type: application/json" \
+              --data @- -o /dev/null
+            echo "Set $1"
+          }
+          put_env REDIS_URL "$REDIS_URL"
+          put_env RUN_WORKER_IN_PROCESS "$RUN_WORKER_IN_PROCESS"
+          put_env CLOUD_LLM_ENDPOINT "$CLOUD_LLM_ENDPOINT"
+          put_env CLOUD_LLM_MODEL "$CLOUD_LLM_MODEL"
+          put_env CLOUD_LLM_ENABLE_THINKING "$CLOUD_LLM_ENABLE_THINKING"
+          put_env CLOUD_LLM_API_KEY "$NVIDIA_API_KEY"
+
+      - name: Deploy ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          deploy_id=$(jq -n --arg c "$GITHUB_SHA" '{clearCache: "do_not_clear", commitId: $c}' | curl -fsS -X POST \
+            "$RENDER_API/services/$RENDER_SERVICE_ID/deploys" \
+            -H "Authorization: Bearer $RENDER_API_KEY" -H "Content-Type: application/json" --data @- | jq -r '.id')
+          echo "Render deploy $deploy_id started"
+          for _ in $(seq 1 100); do
+            status=$(curl -fsS "$RENDER_API/services/$RENDER_SERVICE_ID/deploys/$deploy_id" \
+              -H "Authorization: Bearer $RENDER_API_KEY" | jq -r '.status')
+            case "$status" in
+              live) echo "Deploy is live"; exit 0 ;;
+              build_failed|update_failed|canceled|deactivated|pre_deploy_failed)
+                echo "::error::Render deploy $deploy_id ended with status $status"; exit 1 ;;
+            esac
+            echo "status: $status"; sleep 15
+          done
+          echo "::error::Timed out waiting for Render deploy $deploy_id"; exit 1
+
+      - name: Smoke test – app and queue
+        run: |
+          set -euo pipefail
+          # Free instances can take a minute to wake up.
+          curl -fsS --retry 10 --retry-delay 10 --retry-all-errors -m 90 "$APP_URL/health"
+          echo
+          # An unknown job id returns 200 when Redis is reachable and 503 when it isn't.
+          code=$(curl -s -o /dev/null -w "%{http_code}" -m 60 "$APP_URL/jobs/deploy-smoke-test")
+          [ "$code" = 200 ] || { echo "::error::Queue backend unavailable (GET /jobs returned $code)"; exit 1; }
+          echo "Queue backend reachable"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Smoke test – AI analysis end to end
+        # Uploads a synthetic two-holding statement (no real data) and requires the AI model,
+        # not the offline fallback, to answer. Verifies the NVIDIA key and model in production.
+        run: |
+          set -euo pipefail
+          pip install -q openpyxl==3.1.5
+          python - <<'EOF'
+          from openpyxl import Workbook
+          wb = Workbook(); ws = wb.active
+          ws.append(["Stock Name", "ISIN", "Quantity", "Invested Value", "Current Value"])
+          ws.append(["INFY", "INE009A01021", 10, 15000, 16200])
+          ws.append(["NTPC", "INE733E01010", 40, 9000, 8600])
+          wb.save("smoke.xlsx")
+          EOF
+          job=$(curl -fsS -m 90 -F "files=@smoke.xlsx" "$APP_URL/analyze" | jq -r '.job_id')
+          for _ in $(seq 1 60); do
+            body=$(curl -fsS -m 30 "$APP_URL/jobs/$job")
+            status=$(echo "$body" | jq -r '.status')
+            if [ "$status" = complete ]; then
+              provider=$(echo "$body" | jq -r '.result.provider')
+              echo "Analysis complete: provider=$provider sentiment=$(echo "$body" | jq -r '.result.sentiment_score')"
+              [ "$provider" = cloud ] || { echo "::error::AI model did not answer (provider=$provider). Check NVIDIA_API_KEY and CLOUD_LLM_MODEL."; exit 1; }
+              exit 0
+            fi
+            [ "$status" = failed ] && { echo "::error::Analysis job failed"; exit 1; }
+            sleep 3
+          done
+          echo "::error::Analysis job did not complete in time"; exit 1
