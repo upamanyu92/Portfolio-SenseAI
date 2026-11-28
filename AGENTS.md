@@ -14,6 +14,7 @@
 - Deliberate differences from the web client: allocation and the asset-class donut are value-weighted when holdings carry values (web uses an equal split / static sample), and the Android poller treats `not_found` as terminal. Upload/poll logic lives in `data/AnalysisCoordinator.kt` (tested with virtual time), not in the ViewModel.
 - Show rupee amounts through `ui/components/Privacy.kt` (`money()`, `quantity()`) so "Hide amounts" masks them; never call `Format.inr` directly in screens.
 - Screenshot tests: `./gradlew verifyPaparazziDebug`; re-record with `recordPaparazziDebug` after intentional UI changes.
+- CI: `.github/workflows/android.yml` runs unit tests, screenshot verification and debug/release builds on every push to `main` (and PRs touching `android/`), uploading the APKs as run artifacts. Android-only commits don't trigger the backend deploy.
 
 ## Parsing and analysis pipeline
 - Supported upload types are exactly `.pdf`, `.xlsx`, and `.docx` (`ALLOWED_EXTENSIONS` in `app/main.py`, branching in `app/parser.py`). Unsupported extensions currently return `""` from `extract_text`.

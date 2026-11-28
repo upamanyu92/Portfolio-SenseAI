@@ -11,6 +11,11 @@ name: Test and deploy
 on:
   push:
     branches: [main]
+    # Android-only commits don't change the backend; don't redeploy (and restart) production.
+    paths-ignore:
+      - "android/**"
+      - ".github/workflows/android.yml"
+      - ".github/workflows/keep-alive.yml"
   pull_request:
     branches: [main]
   workflow_dispatch:
