@@ -155,6 +155,52 @@ class OpenAICompatibleTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("reasoning_budget", payload)
 
 
+class ReplyRobustnessTests(unittest.IsolatedAsyncioTestCase):
+    """Intermittent unusable replies from the live model must not drop the AI's judgement."""
+
+    def test_parser_recovers_common_model_mistakes(self) -> None:
+        from app.analyzer import _parse_json_from_text_block
+
+        trailing_commas = '{"sentiment_score": 60, "confidence_score": 70, "logic_breakdown": "x", "suggested_move": "y", "risk_flags": ["a",],}'
+        self.assertEqual(_parse_json_from_text_block(trailing_commas)["risk_flags"], ["a"])
+
+        prose_after = 'Here you go:\n{"sentiment_score": 60, "confidence_score": 70, "logic_breakdown": "x", "suggested_move": "y"}\nNote: {braces} in a remark.'
+        self.assertEqual(_parse_json_from_text_block(prose_after)["sentiment_score"], 60)
+
+        aliased = '{"sentiment": 61, "confidence": 72, "reasoning": "x", "suggestion": "y", "actions": []}'
+        parsed = _parse_json_from_text_block(aliased)
+        self.assertEqual((parsed["sentiment_score"], parsed["confidence_score"], parsed["logic_breakdown"], parsed["suggested_move"]), (61, 72, "x", "y"))
+
+    @patch.dict(os.environ, NVIDIA_ENV, clear=False)
+    @patch("app.analyzer.httpx.AsyncClient")
+    async def test_unusable_reply_is_retried_once(self, mock_async_client: MagicMock) -> None:
+        client = AsyncMock()
+        client.post.side_effect = [_openai_response("I think the portfolio is fine."), _openai_response(ANALYSIS_JSON)]
+        mock_async_client.return_value.__aenter__.return_value = client
+
+        with self.assertLogs("app.analyzer", level="WARNING") as logs:
+            result = await get_portfolio_analysis("INFY 25")
+
+        self.assertEqual(result["provider"], "cloud")
+        self.assertEqual(client.post.call_count, 2)
+        self.assertIn("LLM reply unusable (attempt 1/2): finish_reason=None content_chars=30 reasoning_chars=47 no JSON object", logs.output[0])
+        self.assertNotIn("portfolio is fine", logs.output[0])  # content is never logged
+
+    @patch.dict(os.environ, NVIDIA_ENV, clear=False)
+    @patch("app.analyzer.httpx.AsyncClient")
+    async def test_falls_back_after_two_unusable_replies(self, mock_async_client: MagicMock) -> None:
+        client = AsyncMock()
+        client.post.return_value = _openai_response('{"sentiment_score": 60}')
+        mock_async_client.return_value.__aenter__.return_value = client
+
+        with self.assertLogs("app.analyzer", level="WARNING") as logs:
+            result = await get_portfolio_analysis("INFY 25")
+
+        self.assertEqual(result["provider"], "fallback")
+        self.assertEqual(client.post.call_count, 2)
+        self.assertIn("missing keys confidence_score,logic_breakdown,suggested_move", logs.output[-1])
+
+
 class DeterministicFactsTests(unittest.IsolatedAsyncioTestCase):
     """The model contributes judgement; every figure comes from app.metrics."""
 
