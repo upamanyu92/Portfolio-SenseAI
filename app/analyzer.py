@@ -73,27 +73,75 @@ def _is_valid_analysis(analysis: Any) -> bool:
 _THINK_BLOCK = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 
 
+_TRAILING_COMMA = re.compile(r",\s*([}\]])")
+
+# Names small models sometimes use instead of the requested keys.
+_KEY_ALIASES = {
+    "sentiment": "sentiment_score",
+    "confidence": "confidence_score",
+    "reasoning": "logic_breakdown",
+    "logic": "logic_breakdown",
+    "suggestion": "suggested_move",
+    "suggested_action": "suggested_move",
+    "diagnosis": "portfolio_diagnosis",
+    "actions": "top_actions",
+}
+
+
+def _apply_aliases(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        for alias, key in _KEY_ALIASES.items():
+            if alias in obj and key not in obj:
+                obj[key] = obj.pop(alias)
+    return obj
+
+
 def _parse_json_from_text_block(text: str) -> Any:
     # Reasoning models may inline their chain of thought; it can contain braces.
     text = _THINK_BLOCK.sub("", text or "").strip()
     if not text:
         return None
 
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        pass
+    for candidate in (text, _TRAILING_COMMA.sub(r"\1", text)):
+        try:
+            return _apply_aliases(json.loads(candidate))
+        except json.JSONDecodeError:
+            pass
 
-    # Some providers wrap JSON in markdown/code fences; recover the first object.
-    start = text.find("{")
-    end = text.rfind("}")
-    if start == -1 or end == -1 or end <= start:
-        return None
+    # Wrapped in prose or code fences, possibly followed by more text containing braces:
+    # decode the first complete JSON object, tolerating trailing commas.
+    decoder = json.JSONDecoder()
+    for source in (text, _TRAILING_COMMA.sub(r"\1", text)):
+        start = source.find("{")
+        while start != -1:
+            try:
+                obj, _ = decoder.raw_decode(source, start)
+                if isinstance(obj, dict):
+                    return _apply_aliases(obj)
+            except json.JSONDecodeError:
+                pass
+            start = source.find("{", start + 1)
+    return None
 
-    try:
-        return json.loads(text[start : end + 1])
-    except json.JSONDecodeError:
-        return None
+
+def _describe_reply(data: Any) -> str:
+    """Why a provider reply was unusable, without logging its content (it may hold portfolio data)."""
+    if not isinstance(data, dict):
+        return f"reply type {type(data).__name__}"
+    choices = data.get("choices")
+    if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+        message = choices[0].get("message") or {}
+        content = message.get("content")
+        text = content if isinstance(content, str) else ""
+        parsed = _parse_json_from_text_block(text)
+        detail = "no JSON object" if not isinstance(parsed, dict) else (
+            "missing keys " + ",".join(sorted(REQUIRED_ANALYSIS_KEYS - parsed.keys()))
+        )
+        return (
+            f"finish_reason={choices[0].get('finish_reason')} content_chars={len(text)} "
+            f"reasoning_chars={len(message.get('reasoning_content') or '')} {detail}"
+        )
+    return "keys " + ",".join(sorted(map(str, data.keys())))[:200]
 
 
 def _extract_analysis_payload(data: Any) -> Dict[str, Any] | None:
@@ -417,28 +465,31 @@ async def get_portfolio_analysis(
         }
         headers = {"Authorization": f"Bearer {api_key}"}
 
-    try:
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            response = await client.post(endpoint, json=payload, headers=headers)
-            response.raise_for_status()
-            data = response.json()
-    except Exception as exc:
-        logger.warning("LLM call failed (%s), using fallback", exc)
-        return finalize(_fallback_analysis(sanitized_text))
+    for attempt in (1, 2):
+        try:
+            async with httpx.AsyncClient(timeout=120.0) as client:
+                response = await client.post(endpoint, json=payload, headers=headers)
+                response.raise_for_status()
+                data = response.json()
+        except Exception as exc:
+            logger.warning("LLM call failed (%s), using fallback", exc)
+            return finalize(_fallback_analysis(sanitized_text))
 
-    # Ollama returns raw text in "response" field; parse its JSON content
-    if use_ollama:
-        raw_text = _extract_ollama_text(data)
-        if raw_text:
-            parsed = _parse_json_from_text_block(raw_text)
+        if use_ollama:
+            # Ollama returns raw text in "response"; parse its JSON content.
+            raw_text = _extract_ollama_text(data)
+            parsed = _parse_json_from_text_block(raw_text) if raw_text else None
             if _is_valid_analysis(parsed):
                 parsed.setdefault("provider", "ollama")
                 return finalize(parsed)
-        return finalize(_fallback_analysis(sanitized_text))
+            problem = f"ollama reply chars={len(raw_text or '')}"
+        else:
+            analysis = _extract_analysis_payload(data)
+            if analysis:
+                analysis.setdefault("provider", "cloud")
+                return finalize(analysis)
+            problem = _describe_reply(data)
 
-    analysis = _extract_analysis_payload(data)
-    if not analysis:
-        return finalize(_fallback_analysis(sanitized_text))
+        logger.warning("LLM reply unusable (attempt %d/2): %s", attempt, problem)
 
-    analysis.setdefault("provider", "cloud")
-    return finalize(analysis)
+    return finalize(_fallback_analysis(sanitized_text))
