@@ -15,12 +15,15 @@ const GAUGE_CIRCUMFERENCE = 2 * Math.PI * GAUGE_RADIUS;
 const GAUGE_ARC_LENGTH    = (GAUGE_ARC_DEG / 360) * GAUGE_CIRCUMFERENCE;
 
 const DEFAULT_STATE = {
-  healthScore: 78,
+  // The dial shows the AI's sentiment_score (its outlook on the holdings), not a portfolio-health metric.
+  sentimentScore: 78,
+  isBaseline: false,
+  isSample: true,
   allocation:  { labels: ["IT","Pharma","Energy","Others"], data: [25,18,15,42], colors: ["#00d4b8","#1a9fd4","#5a6a9a","#2a3a6a"] },
   transparency:{ labels: ["Equity","Debt","Hybrid","REIT"],  data: [52,28,12,8],  colors: ["#00d4b8","#1a9fd4","#7c3aed","#0f5fa8"] },
   pulse:       { bullish: 60, neutral: 30, bearish: 10 },
   confidenceScore: 85,
-  confBasis:   "Based on: 250+ news sources and sector trends.",
+  confBasis:   "Sample data \u2014 upload a statement to get an AI analysis.",
   suggestion:  "Consider Rebalancing IT Weight",
   recommendations: [
     { ticker:"TCS",      action:"BUY",  reason:"Sector Trend", price:"₹186.70" },
@@ -127,7 +130,32 @@ function initPulseChart(pulse) {
    4. GAUGE
 ═══════════════════════════════════════════════ */
 
-function updateGauge(score) {
+/* Sentiment bands; "baseline" = offline fallback, where the score is fixed rather than assessed. */
+function sentimentBand(score, isBaseline) {
+  if (isBaseline)  return { label: "BASELINE", cls: "baseline" };
+  if (score >= 60) return { label: "BULLISH",  cls: "bullish" };
+  if (score > 40)  return { label: "NEUTRAL",  cls: "neutral" };
+  return { label: "BEARISH", cls: "bearish" };
+}
+
+function gaugeCaption(state) {
+  if (state.isSample)   return "Sample data \u2014 upload a statement for an AI outlook on your holdings.";
+  if (state.isBaseline) return "Offline mode: a fixed baseline, not an assessment. Configure an AI provider for a real outlook.";
+  return "The AI\u2019s outlook on your holdings, based only on the statements you uploaded.";
+}
+
+/* What the analysis was actually based on — no news or market data is ever fetched. */
+function analysisBasis(result) {
+  const n = (result.holdings || []).length;
+  const source = n > 0 ? `${n} holding${n === 1 ? "" : "s"} parsed from your statements` : "the text of your statements";
+  if (result.provider === "fallback") {
+    return "Offline estimate from ticker symbols found in your statements. No AI model, news or market data was used.";
+  }
+  const model = result.provider === "ollama" ? "a local AI model (Ollama)" : "a cloud AI model";
+  return `Based only on ${source}, analysed by ${model}. No live news or market prices.`;
+}
+
+function updateGauge(score, isBaseline = false) {
   const progress = document.getElementById("gauge-progress");
   const scoreEl  = document.getElementById("gauge-score");
   const fracEl   = document.getElementById("gauge-fraction");
@@ -140,9 +168,9 @@ function updateGauge(score) {
   scoreEl.textContent = score;
   if (fracEl)   fracEl.textContent   = `${score} / 100`;
   if (statusEl) {
-    if      (score >= 70) { statusEl.textContent = "OPTIMIZED";      statusEl.className = "gauge-status optimized"; }
-    else if (score >= 40) { statusEl.textContent = "MODERATE";       statusEl.className = "gauge-status moderate"; }
-    else                  { statusEl.textContent = "NEEDS ATTENTION"; statusEl.className = "gauge-status warning"; }
+    const band = sentimentBand(score, isBaseline);
+    statusEl.textContent = band.label;
+    statusEl.className = `gauge-status ${band.cls}`;
   }
 }
 
@@ -257,7 +285,11 @@ function renderHoldings(holdings) {
 ═══════════════════════════════════════════════ */
 
 function applyState(state) {
-  updateGauge(state.healthScore);
+  updateGauge(state.sentimentScore, state.isBaseline);
+  const captionEl = document.getElementById("gauge-caption");
+  if (captionEl) captionEl.textContent = gaugeCaption(state);
+  const basisEl = document.getElementById("conf-basis");
+  if (basisEl) basisEl.textContent = state.confBasis;
   initAllocChart(state.allocation);
   updateAllocLegend(state.allocation);
   initTransChart(state.transparency);
@@ -316,7 +348,10 @@ function analysisToState(result) {
   const allocColors = ["#00d4b8","#1a9fd4","#5a6a9a","#2a3a6a","#7c3aed","#0f5fa8"];
 
   return {
-    healthScore: score,
+    sentimentScore: score,
+    isBaseline:     result.provider === "fallback",
+    isSample:       false,
+    confBasis:      analysisBasis(result),
     allocation: {
       labels: sectorLabels,
       data:   distributePercent(sectorLabels.length),
@@ -460,7 +495,7 @@ function renderLearnPage() {
     return;
   }
 
-  const topics = deriveRelevantTopics(holdings, state.riskFlags, state.healthScore);
+  const topics = deriveRelevantTopics(holdings, state.riskFlags, state.sentimentScore);
   banner.removeAttribute("hidden");
 
   if (subtitleEl) {
@@ -779,9 +814,10 @@ function renderAccountPage() {
 
   set("acc-stocks", stocks || "–");
   set("acc-mf",     mf     || "–");
-  set("acc-provider", lastAnalysisResult?.provider
-    ? lastAnalysisResult.provider.charAt(0).toUpperCase() + lastAnalysisResult.provider.slice(1)
-    : "–");
+  const provider = lastAnalysisResult?.provider;
+  set("acc-provider", !provider ? "–"
+    : provider === "fallback" ? "Offline (no AI)"
+    : provider.charAt(0).toUpperCase() + provider.slice(1));
 
   // Statement history list
   const list  = document.getElementById("stmt-history-list");

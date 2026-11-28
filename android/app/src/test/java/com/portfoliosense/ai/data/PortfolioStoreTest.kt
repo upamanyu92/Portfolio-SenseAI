@@ -6,6 +6,7 @@ import com.portfoliosense.ai.domain.PortfolioSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -49,6 +50,18 @@ class PortfolioStoreTest {
         assertNull(JsonFilePortfolioStore(file).load())
         file.writeText("""{"version":1,"unknown_field":true}""")
         assertEquals(PersistedPortfolio(), JsonFilePortfolioStore(file).load())
+    }
+
+    @Test
+    fun loadsSnapshotsSavedBeforeTheSentimentRename() {
+        val file = tmp.newFile("portfolio.json")
+        file.writeText(
+            """{"version":1,"snapshots":[{"timestampMillis":5,"invested":10.0,"current":12.0,"healthScore":61,"holdings":1,"provider":"cloud"}]}""",
+        )
+        val loaded = JsonFilePortfolioStore(file).load()!!
+        assertEquals(61, loaded.snapshots.single().sentimentScore)
+        JsonFilePortfolioStore(file).save(loaded)
+        assertTrue(file.readText().contains("\"healthScore\":61"))
     }
 
     @Test

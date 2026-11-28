@@ -77,6 +77,7 @@ class HoldingsAndLearnTest {
         assertEquals("1 min ago", Format.relativeMinutes(61_000))
         assertEquals("5 mins ago", Format.relativeMinutes(300_000))
         assertEquals("Ollama", Format.providerLabel("ollama"))
+        assertEquals("Offline (no AI)", Format.providerLabel("fallback"))
         assertEquals("₹11.62 L", Format.inrCompact(1_161_695.0))
         assertEquals("₹1.25 Cr", Format.inrCompact(12_500_000.0))
         assertEquals("₹1,000", Format.inrCompact(999.6))

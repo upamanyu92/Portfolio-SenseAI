@@ -120,6 +120,17 @@ class InsightsTest {
     }
 
     @Test
+    fun trendIgnoresSentimentChangesInvolvingOfflineBaselines() {
+        val cloud = PortfolioSnapshot(1, 100.0, 110.0, 60, 1, "cloud")
+        val later = PortfolioSnapshot(2, 100.0, 120.0, 70, 1, "cloud")
+        val offline = PortfolioSnapshot(3, 100.0, 125.0, 55, 1, "fallback")
+        val ai = PortfolioTrend.of(listOf(cloud, later))!!
+        assertEquals(10, ai.sentimentChange)
+        assertTrue(ai.sentimentComparable)
+        assertFalse(PortfolioTrend.of(listOf(cloud, later, offline))!!.sentimentComparable)
+    }
+
+    @Test
     fun emptyPortfolioHasNoInsights() {
         val i = PortfolioInsights.Empty
         assertFalse(i.hasValues)

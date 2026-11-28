@@ -44,14 +44,14 @@ def _fallback_analysis(sanitized_text: str) -> Dict[str, Any]:
         "sentiment_score": sentiment,
         "confidence_score": confidence,
         "logic_breakdown": (
-            "Detected possible ticker symbols from the uploaded statement and "
-            "applied a conservative baseline sentiment because live market "
-            "news was not queried in fallback mode."
+            "Offline estimate: detected possible ticker symbols in the uploaded "
+            "statement and applied a fixed baseline sentiment. No AI model, news "
+            "or market data was used."
         ),
         "data_verifier": [],
         "suggested_move": "Review sector concentration and rebalance into diversified ETFs.",
         "portfolio_diagnosis": None,
-        "risk_flags": ["Running in offline fallback mode — live market data unavailable"],
+        "risk_flags": ["Offline fallback mode — no AI model assessed this portfolio"],
         "top_actions": [],
     }
 
@@ -244,7 +244,8 @@ async def get_portfolio_analysis(
 
     prompt = (
         "You are a portfolio analyst. Prioritize accuracy with concise output. "
-        "Use only provided data. If uncertain, lower confidence_score. "
+        "Use only provided data. You have no access to news, live prices or market data, "
+        "so never claim to have used them. If uncertain, lower confidence_score. "
         "Focus on concentration risk, loss control, and high-probability improvements.\n\n"
         f"DATA:\n{compact_input}\n\n{json_instruction}"
     )

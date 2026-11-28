@@ -88,6 +88,11 @@ class ScreensSnapshot {
     }
     @Test fun plan() = shot { PlanScreen(state) {} }
     @Test fun dashboardFirstRun() = shot { DashboardScreen(AppUiState(), {}, {}, {}) }
+    @Test fun dashboardOfflineBaseline() = shot {
+        val offline = result.copy(provider = "fallback", sentimentScore = 55, confidenceScore = 52)
+        val snapshots = state.snapshots.dropLast(1) + state.snapshots.last().copy(provider = "fallback", sentimentScore = 55)
+        DashboardScreen(state.copy(dashboard = PortfolioMapper.toState(offline), lastResult = offline, snapshots = snapshots), {}, {}, {})
+    }
     @Test fun markets() = shot { MarketsScreen() }
     @Test fun account() = shot { AccountScreen(state, { true }, {}) }
     @Test fun learn() = shot { LearnScreen(state) }

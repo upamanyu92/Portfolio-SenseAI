@@ -16,12 +16,12 @@ object PortfolioMapper {
     const val MAX_TICKERS = 6
 
     val DefaultState = DashboardState(
-        healthScore = 78,
+        sentimentScore = 78,
         allocation = listOf(Slice("IT", 25), Slice("Pharma", 18), Slice("Energy", 15), Slice("Others", 42)),
         transparency = listOf(Slice("Equity", 52), Slice("Debt", 28), Slice("Hybrid", 12), Slice("REIT", 8)),
         pulse = Pulse(bullish = 60, neutral = 30, bearish = 10),
         confidenceScore = 85,
-        confidenceBasis = "Based on: 250+ news sources and sector trends.",
+        confidenceBasis = "Sample data — upload a statement to get an AI analysis.",
         suggestion = "Consider Rebalancing IT Weight",
         portfolioDiagnosis = null,
         logicBreakdown = "",
@@ -91,12 +91,12 @@ object PortfolioMapper {
         }
 
         return DashboardState(
-            healthScore = score,
+            sentimentScore = score,
             allocation = allocation,
             transparency = if (insights.hasValues) insights.byAssetClass.toSlices() else DefaultState.transparency,
             pulse = Pulse(bullish, neutral, bearish),
             confidenceScore = confidence,
-            confidenceBasis = DefaultState.confidenceBasis,
+            confidenceBasis = analysisBasis(result),
             suggestion = result.suggestedMove.ifBlank { DefaultState.suggestion },
             portfolioDiagnosis = result.portfolioDiagnosis?.takeIf { it.isNotBlank() },
             logicBreakdown = result.logicBreakdown,
@@ -105,7 +105,21 @@ object PortfolioMapper {
             recommendations = recommendations.ifEmpty { DefaultState.recommendations },
             holdings = holdings.ifEmpty { DefaultState.holdings },
             isIllustrative = false,
+            isBaseline = result.provider == PROVIDER_FALLBACK,
         )
+    }
+
+    const val PROVIDER_FALLBACK = "fallback"
+
+    /** What the analysis was actually based on; the backend never fetches news or market data. */
+    fun analysisBasis(result: AnalysisResult): String {
+        if (result.provider == PROVIDER_FALLBACK) {
+            return "Offline estimate from ticker symbols found in your statements. No AI model, news or market data was used."
+        }
+        val n = result.holdings.size
+        val source = if (n > 0) "$n holding${if (n == 1) "" else "s"} parsed from your statements" else "the text of your statements"
+        val model = if (result.provider == "ollama") "a local AI model (Ollama)" else "a cloud AI model"
+        return "Based only on $source, analysed by $model. No live news or market prices."
     }
 
     /** Splits 100 into [n] near-equal integer parts; remainder goes to the first part. */

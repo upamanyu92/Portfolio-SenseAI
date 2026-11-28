@@ -121,7 +121,7 @@
   </section>
 
   <section class="column column-middle" aria-label="Portfolio Report">
-    <h2 class="column-title">Portfolio Health &amp; Allocation Snapshot</h2>
+    <h2 class="column-title">Portfolio Snapshot &amp; Allocation</h2>
     <div class="portfolio-header">
       <h1 class="report-title">YOUR PORTFOLIO REPORT</h1>
       <p class="report-sub">Last Analyzed: <span id="last-analyzed">&#8211;</span></p>
@@ -129,11 +129,11 @@
     <div class="middle-grid">
       <div class="card health-card">
         <div class="card-header">
-          <span class="card-title">Portfolio Health Score</span>
+          <span class="card-title">AI Sentiment Score</span>
           <button class="card-menu-btn" aria-label="More options">&#8943;</button>
         </div>
         <div class="gauge-wrap">
-          <svg viewBox="0 0 200 160" class="gauge-svg" role="img" aria-label="Health gauge">
+          <svg viewBox="0 0 200 160" class="gauge-svg" role="img" aria-label="AI sentiment gauge">
             <defs>
               <linearGradient id="gaugeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
                 <stop offset="0%" stop-color="#7c3aed"/>
@@ -156,7 +156,8 @@
             <text x="100" y="115" text-anchor="middle" fill="#5a7a9a" font-size="13"
                   id="gauge-fraction">78 / 100</text>
           </svg>
-          <p class="gauge-status optimized" id="gauge-status">OPTIMIZED</p>
+          <p class="gauge-status bullish" id="gauge-status">BULLISH</p>
+          <p class="gauge-caption" id="gauge-caption">Sample data &mdash; upload a statement for an AI outlook on your holdings.</p>
         </div>
       </div>
       <div class="card alloc-card">
@@ -218,8 +219,9 @@
             <button class="card-menu-btn" aria-label="More options">&#8943;</button>
           </div>
           <p class="conf-score">Confidence Score: <strong id="conf-score">85%</strong></p>
+          <p class="conf-basis" id="conf-basis">Sample data &mdash; upload a statement to get an AI analysis.</p>
           <div class="logic-breakdown-wrap" id="logic-breakdown-wrap">
-            <p class="logic-breakdown-text" id="logic-breakdown-text">Based on: 250+ news sources and sector trends.</p>
+            <p class="logic-breakdown-text" id="logic-breakdown-text">Upload a portfolio statement to see AI analysis.</p>
           </div>
           <ul class="verifier-list" id="verifier-list"></ul>
         </div>

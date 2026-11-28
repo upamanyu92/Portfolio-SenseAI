@@ -497,8 +497,16 @@ button { cursor: pointer; font-family: inherit; }
   gap: 0.75rem;
 }
 
-/* Health Score card */
+/* AI Sentiment Score card */
 .health-card { text-align: center; }
+
+.gauge-caption {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+  margin-top: 0.5rem;
+  max-width: 220px;
+}
 
 .gauge-wrap { display: flex; flex-direction: column; align-items: center; }
 
@@ -513,22 +521,29 @@ button { cursor: pointer; font-family: inherit; }
   border-radius: 12px;
 }
 
-.gauge-status.optimized {
+.gauge-status.bullish {
   color: var(--accent-teal);
   background: rgba(0,212,184,0.1);
   border: 1px solid rgba(0,212,184,0.25);
 }
 
-.gauge-status.moderate {
+.gauge-status.neutral {
   color: #ffa726;
   background: rgba(255,167,38,0.1);
   border: 1px solid rgba(255,167,38,0.25);
 }
 
-.gauge-status.warning {
+.gauge-status.bearish {
   color: var(--sell-color);
   background: rgba(255,82,82,0.1);
   border: 1px solid rgba(255,82,82,0.25);
+}
+
+/* Offline fallback: a fixed baseline, not an assessment */
+.gauge-status.baseline {
+  color: var(--text-secondary);
+  background: rgba(110,141,168,0.1);
+  border: 1px dashed rgba(110,141,168,0.35);
 }
 
 /* Asset Allocation card */

@@ -47,7 +47,7 @@ Everything from the web dashboard (`app/static`), plus on-device insights, plann
 
 | Screen | What it does |
 |---|---|
-| **Dashboard** | Portfolio value with P&L and change since the last analysis (sparkline), health-score gauge, diversification score, on-device portfolio checks, value-weighted holdings allocation and asset-class mix (Equity / Debt / Gold), winners & laggards, AI pulse + confidence, suggestions with **Analyze & Suggest**, analysis transparency, AI risk flags, holdings preview, BUY/SELL/HOLD recommendations, statement upload and history |
+| **Dashboard** | Portfolio value with P&L and change since the last analysis (sparkline), AI sentiment gauge (with an honest "baseline" state in offline mode), diversification score, on-device portfolio checks, value-weighted holdings allocation and asset-class mix (Equity / Debt / Gold), winners & laggards, AI pulse + confidence, suggestions with **Analyze & Suggest**, analysis transparency, AI risk flags, holdings preview, BUY/SELL/HOLD recommendations, statement upload and history |
 | **Holdings** | Summary KPIs, search by name/ISIN/category, Stocks/Mutual Funds filter, 7 sort orders, per-holding cards with portfolio weight, P&L and P&L %; **export CSV** and **share summary** |
 | **Plan** | Rebalancing planner (target mix, 5% drift band, *Buy & sell* or tax-smart *Top-up only*), SIP calculator with step-up and growth chart, inflation-adjusted goal planner (optionally counting your portfolio), tax-loss harvesting candidates |
 | **Markets** | Index tiles, sector YTD diverging bars, top gainers/losers, FII/DII net flow chart (illustrative data, same as web) |

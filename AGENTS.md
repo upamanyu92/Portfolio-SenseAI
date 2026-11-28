@@ -33,6 +33,7 @@
 - `app/static/app.js` converts backend analysis into dashboard widgets via `analysisToState()`. The backend should return domain data only; the frontend derives charts, recommendations, and labels.
 - Upload UX assumes multipart form upload to `/analyze`, then polling `/jobs/{job_id}` until `complete`; changing endpoint names or status values will break the dashboard.
 - The UI ships with illustrative `DEFAULT_STATE`; successful jobs replace it. When debugging end-to-end, verify both upload and poll flows, not just `/health`.
+- Keep the UI honest about what the analysis is. The dial shows the AI's `sentiment_score` (labelled "AI Sentiment", bands bullish ≥60 / neutral / bearish ≤40); it is not a portfolio-health metric. When `provider == "fallback"` the score is a fixed baseline, so both clients show "BASELINE" instead of a band. The backend never fetches news or market prices: the "based on" line is derived from the result (`analysisBasis()` in `app.js`, `PortfolioMapper.analysisBasis()` on Android), and the LLM prompt tells the model not to claim news or live data. Don't reintroduce claims the pipeline can't back.
 
 ## Developer workflows
 - Local setup that works on macOS in this repo:

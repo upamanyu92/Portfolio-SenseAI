@@ -132,11 +132,36 @@ class PortfolioMapperTest {
     }
 
     @Test
-    fun healthStatusThresholds() {
-        assertEquals(HealthStatus.OPTIMIZED, HealthStatus.fromScore(70))
-        assertEquals(HealthStatus.MODERATE, HealthStatus.fromScore(69))
-        assertEquals(HealthStatus.MODERATE, HealthStatus.fromScore(40))
-        assertEquals(HealthStatus.NEEDS_ATTENTION, HealthStatus.fromScore(39))
+    fun sentimentBands() {
+        assertEquals(SentimentBand.BULLISH, SentimentBand.of(60))
+        assertEquals(SentimentBand.NEUTRAL, SentimentBand.of(59))
+        assertEquals(SentimentBand.NEUTRAL, SentimentBand.of(41))
+        assertEquals(SentimentBand.BEARISH, SentimentBand.of(40))
+        assertEquals(SentimentBand.BASELINE, SentimentBand.of(90, isBaseline = true))
         assertTrue(PortfolioMapper.DefaultState.isIllustrative)
+    }
+
+    @Test
+    fun fallbackProviderIsMarkedAsBaseline() {
+        val fallback = PortfolioMapper.toState(result().copy(provider = "fallback", sentimentScore = 55))
+        assertTrue(fallback.isBaseline)
+        assertEquals(SentimentBand.BASELINE, fallback.sentimentBand)
+        assertFalse(PortfolioMapper.toState(result().copy(provider = "cloud")).isBaseline)
+    }
+
+    @Test
+    fun analysisBasis_describesRealInputsAndNeverClaimsNews() {
+        val withHoldings = result(holdings = listOf(Holding("INFY", "stock", 1.0), Holding("TCS", "stock", 1.0)))
+        assertEquals(
+            "Based only on 2 holdings parsed from your statements, analysed by a cloud AI model. No live news or market prices.",
+            PortfolioMapper.toState(withHoldings.copy(provider = "cloud")).confidenceBasis,
+        )
+        assertEquals(
+            "Based only on the text of your statements, analysed by a local AI model (Ollama). No live news or market prices.",
+            PortfolioMapper.toState(result().copy(provider = "ollama")).confidenceBasis,
+        )
+        assertTrue(PortfolioMapper.toState(result()).confidenceBasis.startsWith("Offline estimate"))
+        val all = listOf(PortfolioMapper.DefaultState.confidenceBasis, PortfolioMapper.analysisBasis(withHoldings))
+        assertTrue(all.none { "250" in it || "news sources" in it })
     }
 }

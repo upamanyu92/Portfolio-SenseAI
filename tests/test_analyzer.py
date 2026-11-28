@@ -55,6 +55,18 @@ class AnalyzerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["provider"], "cloud")
         self.assertEqual(result["tickers"], ["INFY"])
 
+        # The model is told it has no news or market data, so it can't claim to.
+        payload = client.post.call_args.kwargs["json"]
+        self.assertIn("no access to news, live prices or market data", str(payload))
+
+    @patch.dict(os.environ, {"CLOUD_LLM_ENDPOINT": "", "CLOUD_LLM_API_KEY": "", "ANTHROPIC_API_KEY": ""}, clear=False)
+    async def test_fallback_does_not_claim_news_or_market_data(self) -> None:
+        result = await get_portfolio_analysis("HOLDINGS INFY TCS")
+
+        self.assertEqual(result["provider"], "fallback")
+        self.assertIn("No AI model, news or market data was used", result["logic_breakdown"])
+        self.assertTrue(all("live market data" not in flag for flag in result["risk_flags"]))
+
 
 if __name__ == "__main__":
     unittest.main()
