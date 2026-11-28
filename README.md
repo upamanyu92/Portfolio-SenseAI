@@ -44,7 +44,8 @@ GitHub Actions (`.github/workflows/deploy.yml`) is the only deploy path: every P
 backend tests; pushes to `main` then sync runtime config and the `NVIDIA_API_KEY` secret to Render,
 deploy the tested commit, and smoke-test `/health`, the queue and a real AI analysis. Repository
 secrets required: `NVIDIA_API_KEY`, `RENDER_API_KEY`. A second workflow (`keep-alive.yml`) pings
-`/health` every 10 minutes so the free instance doesn't sleep.
+`/health` every 10 minutes so the free instance doesn't sleep; it restarts itself every ~6 hours
+rather than relying on GitHub's scheduler.
 
 ## How analysis works
 
