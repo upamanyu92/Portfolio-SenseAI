@@ -746,7 +746,8 @@ function initSectorChart() {
     data: { labels, datasets: [{ data, backgroundColor: colors, borderRadius:4, maxBarThickness:36 }] },
     options: {
       indexAxis: "y",
-      responsive: false,
+      responsive: true,
+      maintainAspectRatio: false,
       plugins: { legend:{display:false}, tooltip:{ callbacks:{ label: c => ` ${c.raw > 0 ? "+" : ""}${c.raw}%` } } },
       scales: {
         x: { grid:{ color:"rgba(0,212,184,0.07)" }, border:{display:false}, ticks:{ callback: v => v + "%" } },
@@ -771,7 +772,8 @@ function initFiiChart() {
       ],
     },
     options: {
-      responsive: false,
+      responsive: true,
+      maintainAspectRatio: false,
       plugins: { legend:{ labels:{ color:"#6e8da8", boxWidth:12 } }, tooltip:{ callbacks:{ label: c => ` ${c.dataset.label}: ₹${c.raw} Cr` } } },
       scales: {
         x: { grid:{display:false}, border:{display:false} },
