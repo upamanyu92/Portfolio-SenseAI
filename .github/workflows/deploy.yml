@@ -4,7 +4,8 @@ name: Test and deploy
 # commit to Render. Render's own auto-deploy is kept off, so untested commits can't ship.
 #
 # Required repository secrets (Settings → Secrets and variables → Actions):
-#   NVIDIA_API_KEY  – NVIDIA API key for the Nemotron model (synced to Render as CLOUD_LLM_API_KEY)
+#   NVIDIA_API_KEY  – NVIDIA API key for the Nemotron model (synced to Render as CLOUD_LLM_API_KEY);
+#                     a secret named API_KEY is accepted as a fallback
 #   RENDER_API_KEY  – Render API key (Account settings → API Keys)
 
 on:
@@ -51,13 +52,13 @@ jobs:
       url: ${{ env.APP_URL }}
     env:
       RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY || secrets.API_KEY }}
     steps:
       - name: Check required secrets
         run: |
           missing=0
           [ -n "$RENDER_API_KEY" ] || { echo "::error::Repository secret RENDER_API_KEY is not set"; missing=1; }
-          [ -n "$NVIDIA_API_KEY" ] || { echo "::error::Repository secret NVIDIA_API_KEY is not set"; missing=1; }
+          [ -n "$NVIDIA_API_KEY" ] || { echo "::error::Repository secret NVIDIA_API_KEY (or API_KEY) is not set"; missing=1; }
           exit $missing
 
       - name: Keep Render auto-deploy off
