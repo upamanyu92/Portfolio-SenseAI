@@ -1,37 +1,58 @@
 name: Keep Render awake
 
 # Render's free web services sleep after 15 minutes without inbound traffic, and waking takes
-# about a minute. Pinging /health every 10 minutes keeps the service warm. (GitHub can start
-# scheduled runs several minutes late, so a 15-minute schedule would still let it fall asleep.)
-# Minutes are offset (:03, :13, …) because GitHub delays or drops scheduled runs most often at
-# the top of the hour.
+# about a minute. GitHub's scheduler proved too unreliable to prevent that (no scheduled run fired
+# in the first hour), so this workflow keeps itself going instead:
 #
-# Costs: free for this public repository's Actions minutes. On Render, an always-on free service
-# uses ~720-744 of the workspace's 750 free instance hours a month, shared with any other free
-# services in the same workspace. To keep it warm only during the day, use for example
-#   - cron: "3-59/10 1-17 * * *"   # 06:30–23:30 IST
-# GitHub disables schedules in public repos after 60 days without repository activity.
+#   1. Each run pings /health every 10 minutes for ~5h40m (GitHub's job limit is 6h).
+#   2. It then starts the next run itself via workflow_dispatch (allowed for GITHUB_TOKEN).
+#   3. The concurrency group means the next run waits for this one, so the chain never doubles.
+#   4. A 6-hourly schedule restarts the chain if it ever breaks (outage, cancelled run).
+#
+# To stop it: disable this workflow in the Actions tab, or cancel the running run.
+# Costs: free Actions minutes (public repo), but it occupies one runner at all times. On Render,
+# an always-on free service uses ~720-744 of the workspace's 750 free instance hours a month.
 
 on:
-  schedule:
-    - cron: "3-59/10 * * * *"
   workflow_dispatch:
+    inputs:
+      duration_minutes:
+        description: How long this run keeps pinging before starting the next one
+        default: "340"
+  schedule:
+    - cron: "17 */6 * * *"
 
-permissions: {}
+permissions:
+  actions: write # start the next run of this workflow
 
 concurrency:
   group: keep-alive
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   ping:
-    name: Ping /health
+    name: Ping /health and hand over
     if: github.repository == 'upamanyu92/Portfolio-SenseAI'
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 355
+    env:
+      HEALTH_URL: https://portfolio-senseai.onrender.com/health
+      DURATION_MINUTES: ${{ inputs.duration_minutes || '340' }}
     steps:
-      - name: Ping
+      - name: Ping every 10 minutes
         run: |
-          curl -fsS --retry 3 --retry-delay 15 --retry-all-errors -m 100 -o /dev/null \
-            -w "GET /health -> %{http_code} in %{time_total}s\n" \
-            https://portfolio-senseai.onrender.com/health
+          end=$(( $(date +%s) + DURATION_MINUTES * 60 ))
+          while :; do
+            curl -fsS --retry 3 --retry-delay 15 --retry-all-errors -m 100 -o /dev/null \
+              -w "$(date -u +%H:%M:%S) GET /health -> %{http_code} in %{time_total}s\n" "$HEALTH_URL" \
+              || echo "::warning::Health check failed at $(date -u +%H:%M:%S)"
+            remaining=$(( end - $(date +%s) ))
+            [ "$remaining" -gt 0 ] || break
+            sleep $(( remaining < 600 ? remaining : 600 ))
+          done
+
+      - name: Start the next run
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run keep-alive.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
