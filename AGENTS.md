@@ -7,6 +7,11 @@
 - `GET /jobs/{job_id}` returns either ARQ job status or the final analysis payload. The frontend in `app/static/app.js` polls this endpoint every 2s and expects statuses like `queued`, `in_progress`, `complete`, `failed`.
 - Redis is a hard dependency for queue-backed endpoints: when `REDIS_URL` is missing or unreachable, `app/main.py` returns HTTP 503 for `/analyze` and `/jobs/{job_id}`.
 
+## Android client
+- `android/` is a standalone Gradle project (Kotlin, Jetpack Compose, Material 3, `minSdk = 36`). It consumes the same `/analyze` + `/jobs/{job_id}` contract as `app/static/app.js`.
+- `android/app/src/main/java/com/portfoliosense/ai/data/ApiModels.kt` mirrors `app/schemas.py`, and `domain/PortfolioMapper.kt` ports `analysisToState()`. Changing response fields or job status values means updating both web and Android clients.
+- Domain/data packages are Android-free and unit-tested with JUnit (`cd android && ./gradlew testDebugUnitTest`). All UI colors come from `ui/theme` (dark-only, violet accent); don't hardcode colors in screens.
+
 ## Parsing and analysis pipeline
 - Supported upload types are exactly `.pdf`, `.xlsx`, and `.docx` (`ALLOWED_EXTENSIONS` in `app/main.py`, branching in `app/parser.py`). Unsupported extensions currently return `""` from `extract_text`.
 - `app/worker.py` keeps the pipeline simple: `extract_text(...)` + `extract_holdings(...)` → `sanitize_data(...)` → `await get_portfolio_analysis(...)`, then merges `analysis["holdings"] = holdings` and forces `gc.collect()`. Keep long-running or memory-heavy work here.

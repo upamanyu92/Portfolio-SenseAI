@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Window-level theme only; all UI styling comes from the Compose Material 3 theme. -->
+    <style name="Theme.PortfolioSense" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ps_background</item>
+        <item name="android:windowSplashScreenBackground">@color/ps_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+    </style>
+</resources>

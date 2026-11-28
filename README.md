@@ -30,6 +30,10 @@ arq app.worker.WorkerSettings
 - `GET /jobs/{job_id}` — poll asynchronous job status
 - `GET /health` — health check
 
+## Android app
+
+A native Android 16+ client (Kotlin, Jetpack Compose, Material 3, dark/violet theme) lives in [`android/`](android/README.md). It uses the same `/analyze` and `/jobs/{job_id}` endpoints as the web dashboard.
+
 ## Deployment
 
 `render.yaml` defines web + worker + internal redis services suitable for Render free tier deployment.
