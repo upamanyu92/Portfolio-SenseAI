@@ -6,17 +6,27 @@ from typing import Any, Dict
 
 import httpx
 
+from app.metrics import (
+    MAX_FLAGS,
+    PortfolioMetrics,
+    compute_metrics,
+    metrics_payload,
+    prompt_facts,
+    risk_flags,
+    verification_notes,
+)
+
 logger = logging.getLogger(__name__)
 
 PAN_CARD_PATTERN = re.compile(r"\b[A-Z]{5}[0-9]{4}[A-Z]\b")
 PHONE_OR_ID_PATTERN = re.compile(r"\b\d{10,12}\b")
 TICKER_PATTERN = re.compile(r"\b[A-Z]{2,10}\b")
+# Fields the model must return. Tickers, data_verifier, rule-based risk flags and every
+# figure are added deterministically by _finalize() from app.metrics, never by the model.
 REQUIRED_ANALYSIS_KEYS = {
-    "tickers",
     "sentiment_score",
     "confidence_score",
     "logic_breakdown",
-    "data_verifier",
     "suggested_move",
 }
 
@@ -180,67 +190,92 @@ def _compact_text_for_prompt(text: str, max_chars: int = 3500) -> str:
     return compact[:max_chars]
 
 
-def _compact_holdings_for_prompt(holdings: list[dict[str, Any]], max_items: int = 80) -> str:
-    """Serialize holdings into a short, token-efficient line format."""
-    merged: dict[str, dict[str, Any]] = {}
-    for holding in holdings:
-        key = f"{str(holding.get('name') or '').strip().upper()}|{holding.get('instrument_type') or ''}"
-        if not key or key == "|":
-            continue
-
-        existing = merged.get(key)
-        if existing is None:
-            merged[key] = {
-                "name": str(holding.get("name") or "").strip(),
-                "instrument_type": holding.get("instrument_type") or "",
-                "quantity": float(holding.get("quantity") or 0),
-                "invested_value": float(holding.get("invested_value") or 0),
-                "current_value": float(holding.get("current_value") or 0),
-                "category": str(holding.get("category") or "").strip(),
-            }
-            continue
-
-        existing["quantity"] += float(holding.get("quantity") or 0)
-        existing["invested_value"] += float(holding.get("invested_value") or 0)
-        existing["current_value"] += float(holding.get("current_value") or 0)
-
-    compact_rows: list[str] = []
-    for item in list(merged.values())[:max_items]:
-        category = item["category"] if item["category"] else "-"
-        compact_rows.append(
-            "|".join(
-                [
-                    str(item["name"]),
-                    str(item["instrument_type"]),
-                    f"q={item['quantity']:.4f}",
-                    f"inv={item['invested_value']:.2f}",
-                    f"cur={item['current_value']:.2f}",
-                    f"cat={category}",
-                ]
-            )
-        )
-
-    return "\n".join(compact_rows)
-
-
-def _build_compact_analysis_input(
-    sanitized_text: str,
-    holdings: list[dict[str, Any]] | None,
-    source_count: int,
-) -> str:
-    holdings = holdings or []
-    holdings_blob = _compact_holdings_for_prompt(holdings)
-    text_blob = _compact_text_for_prompt(sanitized_text)
-
+def _build_compact_analysis_input(sanitized_text: str, metrics: PortfolioMetrics, source_count: int) -> str:
     parts = [
         f"sources={source_count}",
-        f"holdings_count={len(holdings)}",
+        "PORTFOLIO FACTS (computed by the app; exact; do not recompute or restate differently):\n"
+        + prompt_facts(metrics),
     ]
-    if holdings_blob:
-        parts.append("holdings_compact:\n" + holdings_blob)
+    text_blob = _compact_text_for_prompt(sanitized_text)
     if text_blob:
         parts.append("text_excerpt:\n" + text_blob)
     return "\n\n".join(parts)
+
+
+# Figures the model writes anyway (percentages, rupee amounts) are removed: every number the
+# user sees comes from app.metrics.
+_NUMERIC_CLAIM = re.compile(
+    r"(?:\s*\b(?:at|of|by|about|around|nearly|over|under|roughly|approximately)\s+)?"
+    r"[+\-\u2212]?\s?(?:(?:₹|\bRs\.?|\bINR)\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:lakhs?|crores?|cr|k)\b)?|\d+(?:\.\d+)?\s?%)",
+    re.IGNORECASE,
+)
+
+
+def _strip_figures(text: Any) -> str:
+    if not isinstance(text, str):
+        return ""
+    out = _NUMERIC_CLAIM.sub("", text)
+    out = re.sub(r"\(\s*[,;]?\s*\)", "", out)
+    out = re.sub(r"\s+([,.;:])", r"\1", out)
+    return re.sub(r"\s{2,}", " ", out).strip()
+
+
+def _score(value: Any) -> int | None:
+    try:
+        return max(0, min(100, int(round(float(value)))))
+    except (TypeError, ValueError):
+        return None
+
+
+def _finalize(analysis: Dict[str, Any], metrics: PortfolioMetrics, redactions: int, source_count: int) -> Dict[str, Any]:
+    """Merge the model's judgement with deterministic facts. The model decides; code counts."""
+    out = dict(analysis)
+    out.setdefault("provider", "cloud")
+    for key in ("sentiment_score", "confidence_score"):
+        out[key] = _score(out.get(key))
+        if out[key] is None:
+            out[key] = 50
+    for key in ("logic_breakdown", "suggested_move", "portfolio_diagnosis"):
+        if out.get(key) is not None:
+            out[key] = _strip_figures(out[key])
+
+    rule_flags = risk_flags(metrics)
+    seen = {f.lower() for f in rule_flags}
+    model_flags = []
+    for flag in out.get("risk_flags") or []:
+        cleaned = _strip_figures(flag)
+        if cleaned and cleaned.lower() not in seen:
+            seen.add(cleaned.lower())
+            model_flags.append(cleaned)
+    out["risk_flags"] = (rule_flags + model_flags)[: MAX_FLAGS + 1]
+
+    actions = []
+    for item in out.get("top_actions") or []:
+        if not isinstance(item, dict) or not str(item.get("ticker") or "").strip():
+            continue
+        action = str(item.get("action") or "HOLD").strip().upper()
+        priority = str(item.get("priority") or "medium").strip().lower()
+        reason = _strip_figures(item.get("reason"))
+        ticker = str(item["ticker"]).strip()
+        holding = metrics.find(ticker)
+        if holding:
+            ticker = holding.name
+            reason = f"{reason} — {holding.facts()}" if reason else holding.facts()
+        actions.append({
+            "ticker": ticker,
+            "action": action if action in {"BUY", "SELL", "HOLD"} else "HOLD",
+            "reason": reason,
+            "priority": priority if priority in {"high", "medium", "low"} else "medium",
+        })
+    out["top_actions"] = actions[:6]
+
+    if metrics.holdings:
+        out["tickers"] = [h.name for h in metrics.holdings[:8]]
+    else:
+        out["tickers"] = [t for t in (out.get("tickers") or []) if isinstance(t, str)][:8]
+    out["data_verifier"] = verification_notes(metrics, source_count, redactions)
+    out["metrics"] = metrics_payload(metrics)
+    return out
 
 
 async def get_portfolio_analysis(
@@ -248,6 +283,13 @@ async def get_portfolio_analysis(
     holdings: list[dict[str, Any]] | None = None,
     source_count: int = 1,
 ) -> Dict[str, Any]:
+    source_count = max(1, source_count)
+    metrics = compute_metrics(holdings or [])
+    redactions = sanitized_text.count("[PAN_REDACTED]") + sanitized_text.count("[ID_REDACTED]")
+
+    def finalize(analysis: Dict[str, Any]) -> Dict[str, Any]:
+        return _finalize(analysis, metrics, redactions, source_count)
+
     endpoint = os.getenv("CLOUD_LLM_ENDPOINT")
     api_key = os.getenv("CLOUD_LLM_API_KEY")
     anthropic_api_key = os.getenv("ANTHROPIC_API_KEY")
@@ -269,27 +311,28 @@ async def get_portfolio_analysis(
         model = os.getenv("CLOUD_LLM_MODEL", "gemini-1.5-flash")
 
     if not endpoint or (not api_key and not anthropic_api_key and not use_ollama):
-        return _fallback_analysis(sanitized_text)
+        return finalize(_fallback_analysis(sanitized_text))
 
-    compact_input = _build_compact_analysis_input(
-        sanitized_text=sanitized_text,
-        holdings=holdings,
-        source_count=max(1, source_count),
-    )
+    compact_input = _build_compact_analysis_input(sanitized_text, metrics, source_count)
 
     json_instruction = (
-        "Return ONLY valid JSON. Required keys: "
-        "tickers (array strings, max 8), sentiment_score (0-100 int), confidence_score (0-100 int), "
-        "logic_breakdown (short, <=70 words), data_verifier (array strings, max 3), suggested_move (short string). "
-        "Also include: portfolio_diagnosis (<=30 words), risk_flags (array strings, max 5), "
-        "top_actions (array max 6 objects with ticker, action BUY/SELL/HOLD, reason <=12 words, priority high/medium/low)."
+        "Return ONLY valid JSON with keys: "
+        "sentiment_score (0-100 int: your outlook on these holdings), "
+        "confidence_score (0-100 int: how sure you are given the data), "
+        "logic_breakdown (<=70 words), suggested_move (one short sentence), "
+        "portfolio_diagnosis (<=30 words), "
+        "risk_flags (array, max 3, qualitative risks NOT already in the rule-based flags), "
+        "top_actions (array, max 6, objects with ticker (a holding name exactly as listed, or a generic "
+        "instrument type for new buys), action BUY/SELL/HOLD, reason <=12 words, priority high/medium/low)."
     )
 
     prompt = (
-        "You are a portfolio analyst. Prioritize accuracy with concise output. "
-        "Use only provided data. You have no access to news, live prices or market data, "
-        "so never claim to have used them. If uncertain, lower confidence_score. "
-        "Focus on concentration risk, loss control, and high-probability improvements.\n\n"
+        "You are a portfolio analyst. Your job is judgement: interpret the facts, weigh risks and decide "
+        "actions. Every figure in PORTFOLIO FACTS was computed by the app and is exact. Do not calculate, "
+        "estimate or write any numbers, percentages or rupee amounts in your text; the app attaches exact "
+        "figures to your answer. Refer to holdings by name. Use only the provided data. You have no access "
+        "to news, live prices or market data, so never claim to have used them. If uncertain, lower "
+        "confidence_score. Focus on concentration risk, loss control, and high-probability improvements.\n\n"
         f"DATA:\n{compact_input}\n\n{json_instruction}"
     )
 
@@ -381,7 +424,7 @@ async def get_portfolio_analysis(
             data = response.json()
     except Exception as exc:
         logger.warning("LLM call failed (%s), using fallback", exc)
-        return _fallback_analysis(sanitized_text)
+        return finalize(_fallback_analysis(sanitized_text))
 
     # Ollama returns raw text in "response" field; parse its JSON content
     if use_ollama:
@@ -390,12 +433,12 @@ async def get_portfolio_analysis(
             parsed = _parse_json_from_text_block(raw_text)
             if _is_valid_analysis(parsed):
                 parsed.setdefault("provider", "ollama")
-                return parsed
-        return _fallback_analysis(sanitized_text)
+                return finalize(parsed)
+        return finalize(_fallback_analysis(sanitized_text))
 
     analysis = _extract_analysis_payload(data)
     if not analysis:
-        return _fallback_analysis(sanitized_text)
+        return finalize(_fallback_analysis(sanitized_text))
 
     analysis.setdefault("provider", "cloud")
-    return analysis
+    return finalize(analysis)

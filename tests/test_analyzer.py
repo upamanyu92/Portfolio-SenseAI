@@ -155,5 +155,78 @@ class OpenAICompatibleTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("reasoning_budget", payload)
 
 
+class DeterministicFactsTests(unittest.IsolatedAsyncioTestCase):
+    """The model contributes judgement; every figure comes from app.metrics."""
+
+    HOLDINGS = [
+        {"name": "INFY", "instrument_type": "stock", "quantity": 25, "invested_value": 32000, "current_value": 38750},
+        {"name": "NTPC", "instrument_type": "stock", "quantity": 120, "invested_value": 21000, "current_value": 19800},
+        {"name": "HDFCBANK", "instrument_type": "stock", "quantity": 15, "invested_value": 24000, "current_value": 25350},
+    ]
+
+    # What the live model actually returned, including its wrong figures and sector claim.
+    MODEL_REPLY = (
+        '{"tickers": ["NTPC"], "sentiment_score": 65, "confidence_score": 85, '
+        '"logic_breakdown": "NTPC fell by 15% while INFY gained 21%.", '
+        '"suggested_move": "Review underperformer NTPC and overweight INFY.", '
+        '"portfolio_diagnosis": "Mixed performance with one loss of ₹3,150 and two gains.", '
+        '"data_verifier": ["Headline A"], '
+        '"risk_flags": ["NTPC unrealized loss", "Sector concentration in financials at 60%"], '
+        '"top_actions": [{"ticker": "NTPC", "action": "sell", "reason": "Significant unrealized loss at 15% decline.", "priority": "HIGH"}, '
+        '{"ticker": "Infosys", "action": "HOLD", "reason": "Strong gain, maintain position.", "priority": "medium"}, '
+        '{"ticker": "Gold ETF", "action": "BUY", "reason": "Add a hedge.", "priority": "low"}]}'
+    )
+
+    @patch.dict(os.environ, NVIDIA_ENV, clear=False)
+    @patch("app.analyzer.httpx.AsyncClient")
+    async def test_model_figures_replaced_by_computed_ones(self, mock_async_client: MagicMock) -> None:
+        client = AsyncMock()
+        client.post.return_value = _openai_response(self.MODEL_REPLY)
+        mock_async_client.return_value.__aenter__.return_value = client
+
+        result = await get_portfolio_analysis("PAN [PAN_REDACTED]", holdings=self.HOLDINGS, source_count=1)
+
+        # The prompt carries exact facts and forbids the model from calculating.
+        prompt = client.post.call_args.kwargs["json"]["messages"][-1]["content"]
+        self.assertIn("NTPC [stock, Utilities, Equity]: 23.6% of portfolio, P&L -₹1,200 (-5.71%)", prompt)
+        self.assertIn("Do not calculate, estimate or write any numbers", prompt)
+
+        # Judgement kept, the model's numbers removed.
+        self.assertEqual(result["sentiment_score"], 65)
+        self.assertEqual(result["logic_breakdown"], "NTPC fell while INFY gained.")
+        self.assertEqual(result["portfolio_diagnosis"], "Mixed performance with one loss and two gains.")
+        self.assertNotIn("15", result["top_actions"][0]["reason"])
+
+        # Exact figures attached by code, matched to holdings.
+        ntpc = result["top_actions"][0]
+        self.assertEqual((ntpc["ticker"], ntpc["action"], ntpc["priority"]), ("NTPC", "SELL", "high"))
+        self.assertEqual(ntpc["reason"], "Significant unrealized loss decline. — 23.6% of portfolio, P&L -₹1,200 (-5.71%)")
+        # A name that can't be matched to a holding is kept as given, with no figures attached.
+        self.assertEqual(result["top_actions"][1]["ticker"], "Infosys")
+        self.assertEqual(result["top_actions"][1]["reason"], "Strong gain, maintain position.")
+        self.assertEqual(result["top_actions"][2]["reason"], "Add a hedge.")  # new instrument: no figures
+
+        # Rule-based flags come first and carry the real numbers; model flags are kept without figures.
+        self.assertEqual(result["risk_flags"][0], "INFY is 46.2% of the portfolio (single-position risk)")
+        self.assertIn("IT sector is 46.2% of the portfolio", result["risk_flags"])
+        self.assertIn("Sector concentration in financials", result["risk_flags"])
+        self.assertFalse(any("60%" in f for f in result["risk_flags"]))
+
+        # Tickers, verifier notes and metrics are deterministic.
+        self.assertEqual(result["tickers"], ["INFY", "HDFCBANK", "NTPC"])
+        self.assertEqual(result["data_verifier"][0], "3 holdings parsed from 1 statement")
+        self.assertEqual(result["data_verifier"][-1], "1 personal identifier redacted before analysis")
+        self.assertEqual(result["metrics"]["total_pnl"], 6900.0)
+
+    @patch.dict(os.environ, {"CLOUD_LLM_ENDPOINT": "", "CLOUD_LLM_API_KEY": "", "ANTHROPIC_API_KEY": ""}, clear=False)
+    async def test_fallback_also_gets_exact_figures(self) -> None:
+        result = await get_portfolio_analysis("INFY NTPC HDFCBANK", holdings=self.HOLDINGS)
+
+        self.assertEqual(result["provider"], "fallback")
+        self.assertEqual(result["risk_flags"][0], "INFY is 46.2% of the portfolio (single-position risk)")
+        self.assertIn("Offline fallback mode — no AI model assessed this portfolio", result["risk_flags"])
+        self.assertEqual(result["metrics"]["total_invested"], 77000.0)
+
+
 if __name__ == "__main__":
     unittest.main()

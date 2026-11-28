@@ -43,7 +43,15 @@ The AI model is NVIDIA Nemotron via NVIDIA's OpenAI-compatible API.
 GitHub Actions (`.github/workflows/deploy.yml`) is the only deploy path: every PR and push runs the
 backend tests; pushes to `main` then sync runtime config and the `NVIDIA_API_KEY` secret to Render,
 deploy the tested commit, and smoke-test `/health`, the queue and a real AI analysis. Repository
-secrets required: `NVIDIA_API_KEY`, `RENDER_API_KEY`.
+secrets required: `NVIDIA_API_KEY`, `RENDER_API_KEY`. A second workflow (`keep-alive.yml`) pings
+`/health` every 10 minutes so the free instance doesn't sleep.
+
+## How analysis works
+
+All figures (P&L, weights, totals, concentration, asset and sector mix, rule-based risk flags) are
+computed deterministically in `app/metrics.py`. The AI model receives them as facts and only provides
+judgement: sentiment, diagnosis, risks and BUY/SELL/HOLD decisions with reasons. Any number the
+model writes is removed, and exact figures are attached by code.
 
 
 `render.yaml` describes the alternative split layout (web + separate `arq` worker + Redis). Render background workers need a paid plan; with it, drop `RUN_WORKER_IN_PROCESS` and run the worker service instead.

@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
@@ -35,6 +35,8 @@ class AnalysisResult(BaseModel):
     portfolio_diagnosis: Optional[str] = None
     risk_flags: List[str] = Field(default_factory=list)
     top_actions: List[TopAction] = Field(default_factory=list)
+    # Exact figures computed by app.metrics (never by the model): totals, P&L, weights, mixes.
+    metrics: Optional[Dict[str, Any]] = None
 
 
 class UploadResponse(BaseModel):
