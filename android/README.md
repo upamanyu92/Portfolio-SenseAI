@@ -32,6 +32,9 @@ API JSON decoding):
 cd android && ./gradlew testDebugUnitTest
 ```
 
+CI (`.github/workflows/android.yml`) runs the unit and screenshot tests and builds both APKs on every
+commit to `main`; download the APKs from the run's **Artifacts** section.
+
 Screenshot tests ([Paparazzi](https://github.com/cashapp/paparazzi), no emulator needed) render every screen
 with sample data; reference images live in `app/src/test/snapshots/images/`:
 
