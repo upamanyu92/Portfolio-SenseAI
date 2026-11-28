@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Funnel + pulse mark, echoing the web dashboard's upload funnel. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFA78BFA"
+        android:pathData="M30,34 L78,34 L60,56 L60,78 L48,72 L48,56 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFEDE9FE"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M38,44 L46,44 L50,38 L56,50 L60,44 L70,44" />
+</vector>
