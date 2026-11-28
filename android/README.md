@@ -8,8 +8,8 @@ Dark theme with a violet accent, adaptive dashboard layout, Android 16+ only.
 | | |
 |---|---|
 | Android | **16 (API 36)** and newer — `minSdk = targetSdk = compileSdk = 36` |
-| Toolchain | Android Studio with AGP 8.13 support, JDK 17+, Android SDK Platform 36 |
-| Build | Gradle 8.14.3 (wrapper), AGP 8.13, Kotlin 2.2.20, Compose BOM 2025.09.00 |
+| Toolchain | Android Studio with AGP 8.13.2 support, JDK 17+, Android SDK Platform 36 |
+| Build | Gradle 8.14.3 (wrapper), AGP 8.13.2, Kotlin 2.2.20, Compose BOM 2025.09.00 |
 
 ## Run it
 
@@ -29,6 +29,14 @@ Unit tests (domain mapping, filters, formatting, API JSON decoding):
 
 ```bash
 cd android && ./gradlew testDebugUnitTest
+```
+
+Screenshot tests ([Paparazzi](https://github.com/cashapp/paparazzi), no emulator needed) render every screen
+with sample data; reference images live in `app/src/test/snapshots/images/`:
+
+```bash
+cd android && ./gradlew verifyPaparazziDebug   # compare against references
+cd android && ./gradlew recordPaparazziDebug   # re-record after intentional UI changes
 ```
 
 ## Screens

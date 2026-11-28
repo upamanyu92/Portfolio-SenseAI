@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -55,6 +56,8 @@ import kotlin.math.max
 /** Animates from 0 → 1 the first time a chart enters composition. */
 @Composable
 private fun rememberEntryProgress(key: Any?, durationMs: Int = 700): Float {
+    // Previews and screenshot tests capture a single frame: show the final state.
+    if (LocalInspectionMode.current) return 1f
     var started by remember(key) { mutableStateOf(false) }
     LaunchedEffect(key) { started = true }
     val p by animateFloatAsState(if (started) 1f else 0f, tween(durationMs), label = "chartEntry")
