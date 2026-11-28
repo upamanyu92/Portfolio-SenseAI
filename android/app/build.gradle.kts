@@ -15,8 +15,8 @@ android {
         // Android 16 (API 36) and newer only.
         minSdk = 36
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         // Default backend: the host machine as seen from the Android emulator.
         // Can be changed at runtime from Account → Server connection.
@@ -71,4 +71,5 @@ dependencies {
     implementation(libs.okhttp)
 
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

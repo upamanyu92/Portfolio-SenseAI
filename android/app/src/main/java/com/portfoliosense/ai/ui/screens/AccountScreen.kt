@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
@@ -16,12 +17,17 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.VpnLock
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +52,8 @@ import com.portfoliosense.ai.BuildConfig
 import com.portfoliosense.ai.domain.Format
 import com.portfoliosense.ai.domain.PortfolioSummary
 import com.portfoliosense.ai.ui.AppUiState
+import com.portfoliosense.ai.ui.ConnectionStatus
+import com.portfoliosense.ai.ui.components.money
 import com.portfoliosense.ai.ui.components.ActivityRow
 import com.portfoliosense.ai.ui.components.DashboardCard
 import com.portfoliosense.ai.ui.components.EmptyNote
@@ -59,6 +67,10 @@ fun AccountScreen(
     state: AppUiState,
     onSaveBaseUrl: (String) -> Boolean,
     onResetBaseUrl: () -> Unit,
+    onTestConnection: () -> Unit = {},
+    onHideAmounts: (Boolean) -> Unit = {},
+    onSecureScreen: (Boolean) -> Unit = {},
+    onClearData: () -> Unit = {},
 ) {
     // Like the web Account page, only real (analyzed) holdings count here — not sample data.
     val holdings = if (state.hasAnalysis) state.dashboard.holdings else emptyList()
@@ -86,8 +98,12 @@ fun AccountScreen(
                 }
             }
         }
+        item(key = "settings") {
+            PrivacySettingsCard(state.settings.hideAmounts, state.settings.secureScreen, onHideAmounts, onSecureScreen)
+        }
+        item(key = "server") { ServerCard(state.baseUrl, state.connection, onSaveBaseUrl, onResetBaseUrl, onTestConnection) }
+        item(key = "data") { SavedDataCard(state, onClearData) }
         item(key = "privacy") { PrivacyCard() }
-        item(key = "server") { ServerCard(state.baseUrl, onSaveBaseUrl, onResetBaseUrl) }
     }
 }
 
@@ -119,9 +135,9 @@ private fun PortfolioSummaryCard(state: AppUiState, s: PortfolioSummary) {
     val f = PortfolioTheme.finance
     val has = s.count > 0
     DashboardCard("Portfolio Summary") {
-        KeyValue("Total Invested", if (has) Format.inr(s.invested) else "–")
-        KeyValue("Current Value", if (has) Format.inr(s.current) else "–")
-        KeyValue("Overall P&L", if (has) Format.inr(s.pnl) else "–", if (has) f.pnl(s.pnl) else null)
+        KeyValue("Total Invested", if (has) money(s.invested) else "–")
+        KeyValue("Current Value", if (has) money(s.current) else "–")
+        KeyValue("Overall P&L", if (has) money(s.pnl) else "–", if (has) f.pnl(s.pnl) else null)
         KeyValue("Stocks", if (s.stocks > 0) s.stocks.toString() else "–")
         KeyValue("Mutual Funds", if (s.mutualFunds > 0) s.mutualFunds.toString() else "–")
         KeyValue("AI Provider", Format.providerLabel(state.lastResult?.provider))
@@ -147,7 +163,7 @@ private fun KeyValue(key: String, value: String, valueColor: androidx.compose.ui
 private fun PrivacyCard() {
     val items: List<Pair<ImageVector, String>> = listOf(
         Icons.Outlined.Shield to "PAN & phone numbers are **redacted** before any AI processing.",
-        Icons.Outlined.Memory to "Files are processed **in-memory** and never stored on disk.",
+        Icons.Outlined.Memory to "Statements are processed **in-memory** and never stored on disk — on the server or this phone.",
         Icons.Outlined.VpnLock to "Encrypted in transit; jobs expire automatically from the queue.",
         Icons.Outlined.Block to "No personal data is shared with third-party advertisers.",
     )
@@ -162,7 +178,13 @@ private fun PrivacyCard() {
 }
 
 @Composable
-private fun ServerCard(baseUrl: String, onSave: (String) -> Boolean, onReset: () -> Unit) {
+private fun ServerCard(
+    baseUrl: String,
+    connection: ConnectionStatus,
+    onSave: (String) -> Boolean,
+    onReset: () -> Unit,
+    onTest: () -> Unit,
+) {
     val cs = MaterialTheme.colorScheme
     var draft by rememberSaveable(baseUrl) { mutableStateOf(baseUrl) }
     var error by rememberSaveable { mutableStateOf(false) }
@@ -199,7 +221,70 @@ private fun ServerCard(baseUrl: String, onSave: (String) -> Boolean, onReset: ()
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             Button(onClick = save, enabled = draft.trim() != baseUrl) { Text("Save") }
-            TextButton(onClick = { onReset(); error = false; saved = false }) { Text("Reset to default") }
+            OutlinedButton(onClick = onTest, enabled = connection != ConnectionStatus.Checking) { Text("Test") }
+            TextButton(onClick = { onReset(); error = false; saved = false }) { Text("Reset") }
         }
+        val f = PortfolioTheme.finance
+        when (connection) {
+            ConnectionStatus.Unknown -> Unit
+            ConnectionStatus.Checking -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                Text("Checking $baseUrl…", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+            is ConnectionStatus.Ok -> Text("Connected · server status “${connection.status}”", style = MaterialTheme.typography.bodySmall, color = f.gain)
+            is ConnectionStatus.Failed -> Text("Can't reach server: ${connection.reason}", style = MaterialTheme.typography.bodySmall, color = f.loss)
+        }
+    }
+}
+
+@Composable
+private fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun PrivacySettingsCard(hideAmounts: Boolean, secureScreen: Boolean, onHideAmounts: (Boolean) -> Unit, onSecureScreen: (Boolean) -> Unit) {
+    DashboardCard("Privacy & Security") {
+        SettingSwitch("Hide amounts", "Mask rupee values and quantities across the app and in shared summaries.", hideAmounts, onHideAmounts)
+        SettingSwitch("Block screenshots", "Hide the app from screenshots, screen recording and the recent-apps preview.", secureScreen, onSecureScreen)
+    }
+}
+
+@Composable
+private fun SavedDataCard(state: AppUiState, onClear: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    var confirm by rememberSaveable { mutableStateOf(false) }
+    val nothingSaved = state.lastResult == null && state.activity.isEmpty() && state.snapshots.isEmpty()
+    DashboardCard("Saved on This Device") {
+        Text(
+            "Your last analysis, upload history and portfolio trend are kept in app-private storage so they survive restarts. " +
+                "They're excluded from cloud backup.",
+            style = MaterialTheme.typography.bodySmall,
+            color = cs.onSurfaceVariant,
+        )
+        KeyValue("Analyses in history", state.snapshots.size.toString())
+        KeyValue("Upload records", state.activity.size.toString())
+        OutlinedButton(onClick = { confirm = true }, enabled = !nothingSaved) {
+            Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text("Clear saved data", modifier = Modifier.padding(start = 6.dp))
+        }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Clear saved data?") },
+            text = { Text("This removes your last analysis, upload history and portfolio trend from this device. It can't be undone.") },
+            confirmButton = {
+                TextButton(onClick = { confirm = false; onClear() }) { Text("Clear", color = PortfolioTheme.finance.loss) }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+            containerColor = cs.surfaceContainerHigh,
+        )
     }
 }

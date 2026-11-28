@@ -50,15 +50,16 @@ object LearnContent {
         ),
         LearnTopic(
             key = "elss", label = "ELSS & Tax Saving", icon = "💰", title = "ELSS & Tax Saving",
-            summary = "Equity Linked Saving Schemes offer tax deductions under Section 80C with the shortest lock-in of 3 years.",
+            summary = "Equity Linked Saving Schemes offer a Section 80C deduction (old tax regime) with the shortest lock-in of 3 years.",
             body = listOf(
-                LearnBlock.Paragraph("**ELSS** funds invest ≥80% in equities and qualify for ₹1.5 lakh deduction under Sec 80C."),
+                LearnBlock.Paragraph("**ELSS** funds invest ≥80% in equities and qualify for up to ₹1.5 lakh deduction under Sec 80C."),
                 LearnBlock.Bullets(listOf(
                     "**Lock-in:** 3 years — shortest among 80C instruments.",
+                    "**Tax regime:** The 80C deduction is available only under the old regime; the default new regime doesn't allow it.",
                     "**Returns:** Market-linked; historically 12–16% CAGR long-term.",
-                    "**LTCG:** Gains above ₹1 lakh taxed at 10% after lock-in.",
+                    "**LTCG:** Gains above ₹1.25 lakh a year are taxed at 12.5% (rules since 23 July 2024).",
                 )),
-                LearnBlock.Example("On ₹1.5 lakh invested, save up to ₹46,800 tax (30% bracket)."),
+                LearnBlock.Example("On ₹1.5 lakh invested, save up to ₹46,800 tax (30% slab + cess, old regime)."),
             ),
         ),
         LearnTopic(
@@ -70,6 +71,7 @@ object LearnContent {
                     "**Realised P&L:** Locked-in gains after you sell. Taxable event.",
                     "**Absolute Return:** (Current − Invested) / Invested × 100",
                     "**XIRR:** Annualised return accounting for cash-flow timing — more accurate for SIPs.",
+                    "**Tax on equity gains:** Held ≤12 months: 20% STCG. Held longer: 12.5% LTCG on gains above ₹1.25 lakh a year.",
                 )),
                 LearnBlock.Example("XIRR of 12% means your money grew at 12% p.a. compounded."),
             ),
@@ -103,6 +105,20 @@ object LearnContent {
             ),
         ),
         LearnTopic(
+            key = "harvest", label = "Tax-Loss Harvesting", icon = "✂️", title = "Tax-Loss Harvesting",
+            summary = "Booking unrealised losses can offset taxable capital gains — and you can stay invested by re-buying.",
+            body = listOf(
+                LearnBlock.Bullets(listOf(
+                    "**How it works:** Sell a holding trading below cost to realise the loss, then re-invest in it or a similar fund.",
+                    "**Set-off rules:** Short-term losses offset short- and long-term gains; long-term losses offset only long-term gains.",
+                    "**Carry forward:** Unused capital losses carry forward for up to 8 years if you file your return on time.",
+                    "**Gains harvesting:** Booking up to ₹1.25 lakh of long-term equity gains each year resets your cost at no tax.",
+                )),
+                LearnBlock.Example("Book ₹40,000 of short-term losses against ₹60,000 of STCG → taxable STCG falls to ₹20,000, saving ₹8,000 at 20%."),
+                LearnBlock.Paragraph("Check holding periods and consult a tax advisor before acting — this is education, not tax advice."),
+            ),
+        ),
+        LearnTopic(
             key = "psu", label = "PSU Stocks & Funds", icon = "🏗", title = "PSU Stocks & Funds",
             summary = "Public Sector Undertakings offer dividend income and policy-driven growth, backed by government ownership.",
             body = listOf(
@@ -121,7 +137,7 @@ object LearnContent {
                 LearnBlock.Bullets(listOf(
                     "**Gold ETF:** Backed by physical gold; expense ratio ~0.5%.",
                     "**Gold FoF:** Fund of funds investing into Gold ETFs — allows SIP.",
-                    "**SGB:** RBI-issued bonds with 2.5% annual interest + price appreciation. Tax-free on maturity.",
+                    "**SGB:** RBI-issued bonds paying 2.5% a year plus gold price; tax-free if held to maturity. No new tranche since Feb 2024 — existing bonds trade on exchanges.",
                     "**Recommended:** 5–15% of portfolio for hedging inflation and equity volatility.",
                 )),
             ),
@@ -143,6 +159,7 @@ object LearnContent {
 
         if (hasMf) topics += listOf("sip", "elss", "etf")
         if (hasLoss || sentimentScore < 50) topics += listOf("pnl", "rebalancing")
+        if (hasLoss) topics += "harvest"
         if (concentrationPattern.containsMatchIn(flags)) topics += "diversification"
         if ("rebalanc" in flags) topics += "rebalancing"
 

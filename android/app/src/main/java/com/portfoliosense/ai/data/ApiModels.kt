@@ -60,6 +60,9 @@ data class JobStatusResponse(
     val error: String? = null,
 )
 
+@Serializable
+internal data class HealthResponse(val status: String = "ok")
+
 /** Error body FastAPI returns for HTTPException. */
 @Serializable
 internal data class ApiErrorBody(val detail: String? = null)

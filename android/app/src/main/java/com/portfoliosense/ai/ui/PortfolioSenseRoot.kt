@@ -1,6 +1,9 @@
 package com.portfoliosense.ai.ui
 
+import android.content.Intent
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
@@ -27,12 +30,16 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Savings
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -51,6 +58,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,20 +79,29 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.portfoliosense.ai.data.PortfolioApi
+import com.portfoliosense.ai.ui.components.LocalHideAmounts
 import com.portfoliosense.ai.ui.components.ProgressBanner
 import com.portfoliosense.ai.ui.screens.AccountScreen
 import com.portfoliosense.ai.ui.screens.DashboardScreen
 import com.portfoliosense.ai.ui.screens.HoldingsScreen
 import com.portfoliosense.ai.ui.screens.LearnScreen
 import com.portfoliosense.ai.ui.screens.MarketsScreen
+import com.portfoliosense.ai.ui.screens.PlanScreen
 import com.portfoliosense.ai.ui.theme.PortfolioTheme
 
-enum class Destination(val label: String, val icon: ImageVector, val selectedIcon: ImageVector) {
+enum class Destination(
+    val label: String,
+    val icon: ImageVector,
+    val selectedIcon: ImageVector,
+    /** Account lives in the top bar so the bottom bar keeps five destinations. */
+    val inNavBar: Boolean = true,
+) {
     DASHBOARD("Dashboard", Icons.Outlined.Dashboard, Icons.Filled.Dashboard),
     HOLDINGS("Holdings", Icons.Outlined.AccountBalanceWallet, Icons.Filled.AccountBalanceWallet),
+    PLAN("Plan", Icons.Outlined.Savings, Icons.Filled.Savings),
     MARKETS("Markets", Icons.AutoMirrored.Outlined.ShowChart, Icons.AutoMirrored.Filled.ShowChart),
-    ACCOUNT("Account", Icons.Outlined.AccountCircle, Icons.Filled.AccountCircle),
     LEARN("Learn", Icons.Outlined.School, Icons.Filled.School),
+    ACCOUNT("Account", Icons.Outlined.AccountCircle, Icons.Filled.AccountCircle, inNavBar = false),
 }
 
 @Composable
@@ -101,6 +118,30 @@ fun PortfolioSenseRoot(vm: PortfolioViewModel = viewModel()) {
         vm.onFilesPicked(uris)
     }
     val pickFiles: () -> Unit = { picker.launch(PortfolioApi.PICKER_MIME_TYPES) }
+
+    val csvExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) vm.exportCsv(uri)
+    }
+    val activity = LocalActivity.current
+    val share: () -> Unit = {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "My portfolio summary")
+            putExtra(Intent.EXTRA_TEXT, vm.shareText())
+        }
+        activity?.startActivity(Intent.createChooser(send, "Share portfolio summary"))
+    }
+
+    // Block screenshots and the recents thumbnail when the user asks for it.
+    val secure = state.settings.secureScreen
+    LaunchedEffect(secure, activity) {
+        val window = activity?.window ?: return@LaunchedEffect
+        if (secure) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
 
     // Predictive back: secondary tabs return to the dashboard before leaving the app.
     BackHandler(enabled = destination != Destination.DASHBOARD) { destination = Destination.DASHBOARD }
@@ -124,7 +165,7 @@ fun PortfolioSenseRoot(vm: PortfolioViewModel = viewModel()) {
 
     NavigationSuiteScaffold(
         navigationSuiteItems = {
-            Destination.entries.forEach { d ->
+            Destination.entries.filter { it.inNavBar }.forEach { d ->
                 val selected = d == destination
                 item(
                     selected = selected,
@@ -145,6 +186,10 @@ fun PortfolioSenseRoot(vm: PortfolioViewModel = viewModel()) {
         Scaffold(
             topBar = {
                 PortfolioTopBar(
+                    hideAmounts = state.settings.hideAmounts,
+                    accountSelected = destination == Destination.ACCOUNT,
+                    onToggleHideAmounts = { vm.setHideAmounts(!state.settings.hideAmounts) },
+                    onAccount = { destination = Destination.ACCOUNT },
                     onGlobalSearch = { query ->
                         vm.setHoldingsSearch(query)
                         destination = Destination.HOLDINGS
@@ -155,6 +200,7 @@ fun PortfolioSenseRoot(vm: PortfolioViewModel = viewModel()) {
             containerColor = cs.background,
             contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         ) { padding ->
+            CompositionLocalProvider(LocalHideAmounts provides state.settings.hideAmounts) {
             Box(Modifier.padding(padding).fillMaxSize()) {
                 Crossfade(targetState = destination, animationSpec = tween(220), label = "destination") { d ->
                     tabStates.SaveableStateProvider(d.name) {
@@ -173,12 +219,23 @@ fun PortfolioSenseRoot(vm: PortfolioViewModel = viewModel()) {
                                 onSortChange = vm::setHoldingsSort,
                                 onSearchChange = vm::setHoldingsSearch,
                                 onSelectFiles = pickFiles,
+                                insights = state.dashboard.insights,
+                                onExportCsv = { csvExporter.launch("portfolio-holdings.csv") },
+                                onShare = share,
+                            )
+                            Destination.PLAN -> PlanScreen(
+                                state = state,
+                                onTargetChange = vm::setRebalanceTarget,
                             )
                             Destination.MARKETS -> MarketsScreen()
                             Destination.ACCOUNT -> AccountScreen(
                                 state = state,
                                 onSaveBaseUrl = vm::setBaseUrl,
                                 onResetBaseUrl = vm::resetBaseUrl,
+                                onTestConnection = vm::testConnection,
+                                onHideAmounts = vm::setHideAmounts,
+                                onSecureScreen = vm::setSecureScreen,
+                                onClearData = vm::clearSavedData,
                             )
                             Destination.LEARN -> LearnScreen(state = state)
                         }
@@ -186,13 +243,20 @@ fun PortfolioSenseRoot(vm: PortfolioViewModel = viewModel()) {
                 }
                 ProgressBanner(state.progressMessage, Modifier.align(Alignment.BottomCenter))
             }
+            }
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PortfolioTopBar(onGlobalSearch: (String) -> Unit) {
+private fun PortfolioTopBar(
+    hideAmounts: Boolean,
+    accountSelected: Boolean,
+    onToggleHideAmounts: () -> Unit,
+    onAccount: () -> Unit,
+    onGlobalSearch: (String) -> Unit,
+) {
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     val focus = remember { FocusRequester() }
@@ -251,8 +315,21 @@ private fun PortfolioTopBar(onGlobalSearch: (String) -> Unit) {
                     Icon(Icons.Outlined.Close, contentDescription = "Close search")
                 }
             } else {
+                IconButton(onClick = onToggleHideAmounts) {
+                    Icon(
+                        if (hideAmounts) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                        contentDescription = if (hideAmounts) "Show amounts" else "Hide amounts",
+                    )
+                }
                 IconButton(onClick = { searching = true }) {
                     Icon(Icons.Outlined.Search, contentDescription = "Search holdings")
+                }
+                IconButton(onClick = onAccount) {
+                    Icon(
+                        if (accountSelected) Icons.Filled.AccountCircle else Icons.Outlined.AccountCircle,
+                        contentDescription = "Account",
+                        tint = if (accountSelected) cs.primary else cs.onSurfaceVariant,
+                    )
                 }
             }
         },

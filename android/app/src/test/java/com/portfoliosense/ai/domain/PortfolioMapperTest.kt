@@ -116,6 +116,22 @@ class PortfolioMapperTest {
     }
 
     @Test
+    fun allocationAndAssetMix_useHoldingValuesWhenAvailable() {
+        val holdings = listOf(
+            Holding("Parag Parikh Flexi Cap", "mutual_fund", 10.0, investedValue = 500.0, currentValue = 600.0),
+            Holding("HDFC Corporate Bond Fund", "mutual_fund", 10.0, investedValue = 300.0, currentValue = 300.0),
+            Holding("GOLDBEES", "stock", 10.0, investedValue = 90.0, currentValue = 100.0),
+        )
+        val s = PortfolioMapper.toState(result(tickers = listOf("X", "Y"), holdings = holdings))
+        assertEquals(
+            listOf(Slice("Parag Parikh Flexi Cap", 60), Slice("HDFC Corporate Bond Fund", 30), Slice("GOLDBEES", 10)),
+            s.allocation,
+        )
+        assertEquals(listOf(Slice("Equity", 60), Slice("Debt", 30), Slice("Gold", 10)), s.transparency)
+        assertEquals(1000.0, s.insights.totalValue, 0.0)
+    }
+
+    @Test
     fun healthStatusThresholds() {
         assertEquals(HealthStatus.OPTIMIZED, HealthStatus.fromScore(70))
         assertEquals(HealthStatus.MODERATE, HealthStatus.fromScore(69))

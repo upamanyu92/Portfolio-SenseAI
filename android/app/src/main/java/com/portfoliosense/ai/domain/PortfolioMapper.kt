@@ -6,8 +6,9 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Port of `analysisToState()` / `DEFAULT_STATE` from app/static/app.js so the Android
- * dashboard derives exactly the same widgets as the web dashboard.
+ * Port of `analysisToState()` / `DEFAULT_STATE` from app/static/app.js. Deliberate difference:
+ * when holdings carry values, allocation and the asset-class mix come from those values instead
+ * of the web's equal-split placeholder and static sample mix.
  */
 object PortfolioMapper {
 
@@ -33,8 +34,8 @@ object PortfolioMapper {
             Recommendation("REDI", TradeAction.SELL, "Overvalued", price = "₹153.50"),
         ),
         holdings = listOf(
-            Holding(name = "INFY", instrumentType = "stock", quantity = 25.0, currentValue = 3100.0),
-            Holding(name = "Axis Small Cap Fund", instrumentType = "mutual_fund", quantity = 81.773, currentValue = 9026.1),
+            Holding(name = "INFY", instrumentType = "stock", quantity = 25.0, investedValue = 2650.0, currentValue = 3100.0),
+            Holding(name = "Axis Small Cap Fund", instrumentType = "mutual_fund", quantity = 81.773, investedValue = 7500.0, currentValue = 9026.1),
         ),
         isIllustrative = true,
     )
@@ -75,17 +76,24 @@ object PortfolioMapper {
             }
         }
 
-        val sectorLabels = if (tickers.isNotEmpty()) {
-            tickers.take(4).map { it.take(6) }
+        // Real, value-weighted allocation when the statement carries values; otherwise the web
+        // dashboard's placeholder (equal split across the AI tickers).
+        val insights = PortfolioInsights.of(holdings)
+        val allocation = if (insights.hasValues) {
+            insights.byHolding.toSlices(maxSlices = 5)
         } else {
-            DefaultState.allocation.map { it.label }
+            val sectorLabels = if (tickers.isNotEmpty()) {
+                tickers.take(4).map { it.take(6) }
+            } else {
+                DefaultState.allocation.map { it.label }
+            }
+            sectorLabels.zip(distributePercent(sectorLabels.size)) { l, p -> Slice(l, p) }
         }
-        val allocation = sectorLabels.zip(distributePercent(sectorLabels.size)) { l, p -> Slice(l, p) }
 
         return DashboardState(
             healthScore = score,
             allocation = allocation,
-            transparency = DefaultState.transparency,
+            transparency = if (insights.hasValues) insights.byAssetClass.toSlices() else DefaultState.transparency,
             pulse = Pulse(bullish, neutral, bearish),
             confidenceScore = confidence,
             confidenceBasis = DefaultState.confidenceBasis,

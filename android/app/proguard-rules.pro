@@ -1,11 +1,11 @@
 # kotlinx.serialization: keep generated serializers for API models.
 -keepattributes *Annotation*, InnerClasses
 -dontnote kotlinx.serialization.**
--keepclassmembers @kotlinx.serialization.Serializable class com.portfoliosense.ai.data.** {
+-keepclassmembers @kotlinx.serialization.Serializable class com.portfoliosense.ai.** {
     *** Companion;
     kotlinx.serialization.KSerializer serializer(...);
 }
--keep,includedescriptorclasses class com.portfoliosense.ai.data.**$$serializer { *; }
+-keep,includedescriptorclasses class com.portfoliosense.ai.**$$serializer { *; }
 
 # OkHttp ships its own consumer rules; silence optional platform warnings.
 -dontwarn okhttp3.internal.platform.**

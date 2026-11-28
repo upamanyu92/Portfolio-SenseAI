@@ -11,6 +11,9 @@
 - `android/` is a standalone Gradle project (Kotlin, Jetpack Compose, Material 3, `minSdk = 36`). It consumes the same `/analyze` + `/jobs/{job_id}` contract as `app/static/app.js`.
 - `android/app/src/main/java/com/portfoliosense/ai/data/ApiModels.kt` mirrors `app/schemas.py`, and `domain/PortfolioMapper.kt` ports `analysisToState()`. Changing response fields or job status values means updating both web and Android clients.
 - Domain/data packages are Android-free and unit-tested with JUnit (`cd android && ./gradlew testDebugUnitTest`). All UI colors come from `ui/theme` (dark-only, violet accent); don't hardcode colors in screens.
+- Deliberate differences from the web client: allocation and the asset-class donut are value-weighted when holdings carry values (web uses an equal split / static sample), and the Android poller treats `not_found` as terminal. Upload/poll logic lives in `data/AnalysisCoordinator.kt` (tested with virtual time), not in the ViewModel.
+- Show rupee amounts through `ui/components/Privacy.kt` (`money()`, `quantity()`) so "Hide amounts" masks them; never call `Format.inr` directly in screens.
+- Screenshot tests: `./gradlew verifyPaparazziDebug`; re-record with `recordPaparazziDebug` after intentional UI changes.
 
 ## Parsing and analysis pipeline
 - Supported upload types are exactly `.pdf`, `.xlsx`, and `.docx` (`ALLOWED_EXTENSIONS` in `app/main.py`, branching in `app/parser.py`). Unsupported extensions currently return `""` from `extract_text`.

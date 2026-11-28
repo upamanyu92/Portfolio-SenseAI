@@ -16,6 +16,9 @@ import com.portfoliosense.ai.data.TopAction
 import com.portfoliosense.ai.domain.ActivityItem
 import com.portfoliosense.ai.domain.JobPhase
 import com.portfoliosense.ai.domain.PortfolioMapper
+import com.portfoliosense.ai.domain.PortfolioSnapshot
+import com.portfoliosense.ai.ui.components.LocalHideAmounts
+import com.portfoliosense.ai.ui.screens.PlanScreen
 import com.portfoliosense.ai.ui.screens.AccountScreen
 import com.portfoliosense.ai.ui.screens.DashboardScreen
 import com.portfoliosense.ai.ui.screens.HoldingsScreen
@@ -60,10 +63,16 @@ class ScreensSnapshot {
         ),
         lastAnalyzedAtMillis = System.currentTimeMillis(),
         hasLastUpload = true,
+        snapshots = listOf(
+            PortfolioSnapshot(1L, 60_000.0, 61_200.0, 58, 4),
+            PortfolioSnapshot(2L, 61_000.0, 64_900.0, 61, 4),
+            PortfolioSnapshot(3L, 62_000.0, 63_400.0, 60, 4),
+            PortfolioSnapshot(4L, 62_900.0, 70_186.1, 66, 4),
+        ),
     )
 
-    private fun shot(content: @Composable () -> Unit) = paparazzi.snapshot {
-        CompositionLocalProvider(LocalInspectionMode provides true) {
+    private fun shot(hideAmounts: Boolean = false, content: @Composable () -> Unit) = paparazzi.snapshot {
+        CompositionLocalProvider(LocalInspectionMode provides true, LocalHideAmounts provides hideAmounts) {
             PortfolioSenseTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Box { content() } }
             }
@@ -74,6 +83,11 @@ class ScreensSnapshot {
     @Test fun holdings() = shot {
         HoldingsScreen(state.dashboard.holdings, false, state.holdingsQuery, {}, {}, {}, {})
     }
+    @Test fun holdingsPrivacyMode() = shot(hideAmounts = true) {
+        HoldingsScreen(state.dashboard.holdings, false, state.holdingsQuery, {}, {}, {}, {})
+    }
+    @Test fun plan() = shot { PlanScreen(state) {} }
+    @Test fun dashboardFirstRun() = shot { DashboardScreen(AppUiState(), {}, {}, {}) }
     @Test fun markets() = shot { MarketsScreen() }
     @Test fun account() = shot { AccountScreen(state, { true }, {}) }
     @Test fun learn() = shot { LearnScreen(state) }

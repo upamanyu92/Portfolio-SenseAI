@@ -54,6 +54,9 @@ class HoldingsAndLearnTest {
         assertEquals(listOf("diversification", "psu"), LearnContent.relevantTopics(stocksOnly, listOf("Sector concentration"), 80))
         assertEquals(listOf("diversification", "pnl", "rebalancing"), LearnContent.relevantTopics(emptyList(), emptyList(), 80))
         LearnContent.relevantTopics(holdings, emptyList(), 10).forEach { assert(LearnContent.topic(it) != null) }
+        // Stocks with an unrealised loss get the tax-loss harvesting lesson.
+        val losingStock = listOf(Holding("NTPC Ltd", "stock", 1.0, investedValue = 12.0, currentValue = 10.0))
+        assertEquals(listOf("pnl", "rebalancing", "harvest", "psu", "diversification"), LearnContent.relevantTopics(losingStock, emptyList(), 80))
     }
 
     @Test
@@ -74,6 +77,10 @@ class HoldingsAndLearnTest {
         assertEquals("1 min ago", Format.relativeMinutes(61_000))
         assertEquals("5 mins ago", Format.relativeMinutes(300_000))
         assertEquals("Ollama", Format.providerLabel("ollama"))
+        assertEquals("₹11.62 L", Format.inrCompact(1_161_695.0))
+        assertEquals("₹1.25 Cr", Format.inrCompact(12_500_000.0))
+        assertEquals("₹1,000", Format.inrCompact(999.6))
+        assertEquals("–", Format.inrCompact(null))
         assertEquals("–", Format.providerLabel(null))
     }
 }

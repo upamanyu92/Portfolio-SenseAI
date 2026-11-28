@@ -174,7 +174,13 @@ fun ChartLegend(slices: List<Slice>, modifier: Modifier = Modifier) {
         slices.forEachIndexed { i, s ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LegendDot(finance.chartColor(i))
-                Text(s.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f, fill = false))
+                Text(
+                    s.label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
                 Text(
                     "${s.percent}%",
                     style = MaterialTheme.typography.bodyMedium.merge(NumericStyle),
@@ -347,5 +353,73 @@ fun MeterBar(fraction: Float, modifier: Modifier = Modifier, brush: Brush = Port
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
     ) {
         Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f) * entry).fillMaxHeight().clip(CircleShape).background(brush))
+    }
+}
+
+/** Minimal trend line (e.g. portfolio value across analyses). */
+@Composable
+fun Sparkline(values: List<Double>, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
+    if (values.size < 2) return
+    val description = "Trend over ${values.size} analyses"
+    Canvas(modifier.fillMaxWidth().height(48.dp).semantics { contentDescription = description }) {
+        val min = values.min()
+        val max = values.max()
+        val span = (max - min).takeIf { it > 0 } ?: 1.0
+        val stepX = size.width / (values.size - 1)
+        val pad = 4.dp.toPx()
+        fun y(v: Double) = (pad + (size.height - 2 * pad) * (1 - (v - min) / span)).toFloat()
+        val line = androidx.compose.ui.graphics.Path().apply {
+            moveTo(0f, y(values.first()))
+            values.forEachIndexed { i, v -> if (i > 0) lineTo(stepX * i, y(v)) }
+        }
+        val fill = androidx.compose.ui.graphics.Path().apply {
+            addPath(line)
+            lineTo(size.width, size.height)
+            lineTo(0f, size.height)
+            close()
+        }
+        drawPath(fill, Brush.verticalGradient(listOf(color.copy(alpha = 0.28f), Color.Transparent)))
+        drawPath(line, color, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+        drawCircle(color, radius = 3.5.dp.toPx(), center = Offset(size.width, y(values.last())))
+    }
+}
+
+/** Year-by-year bars: invested (base) vs projected value (full height). */
+@Composable
+fun GrowthChart(points: List<com.portfoliosense.ai.domain.SipCalculator.YearPoint>, modifier: Modifier = Modifier, height: Dp = 140.dp) {
+    if (points.isEmpty()) return
+    val gainColor = Violet400
+    val investedColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.85f)
+    val last = points.last()
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Canvas(
+            Modifier.fillMaxWidth().height(height).semantics {
+                contentDescription = "Projected growth over ${points.size} years"
+            },
+        ) {
+            val maxV = points.maxOf { it.value }.takeIf { it > 0 } ?: 1.0
+            val slot = size.width / points.size
+            val barW = (slot * 0.66f).coerceAtLeast(1f)
+            val r = CornerRadius(minOf(3.dp.toPx(), barW / 2))
+            points.forEachIndexed { i, p ->
+                val left = slot * i + (slot - barW) / 2
+                val total = (p.value / maxV * size.height).toFloat()
+                val inv = (p.invested.coerceAtMost(p.value) / maxV * size.height).toFloat()
+                drawRoundRect(gainColor, Offset(left, size.height - total), Size(barW, total), r)
+                drawRoundRect(investedColor, Offset(left, size.height - inv), Size(barW, inv), r)
+            }
+        }
+        Row(Modifier.fillMaxWidth()) {
+            Text("Year 1", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Text("Year ${last.year}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LegendDot(investedColor); Text("Invested", style = MaterialTheme.typography.labelMedium)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LegendDot(gainColor); Text("Returns", style = MaterialTheme.typography.labelMedium)
+            }
+        }
     }
 }

@@ -23,6 +23,15 @@ class StatementFile(
 
 class ApiException(message: String, val httpCode: Int? = null) : IOException(message)
 
+/** Backend operations the app depends on; [PortfolioApi] is the HTTP implementation. */
+interface PortfolioBackend {
+    suspend fun analyze(baseUrl: String, files: List<StatementFile>): UploadResponse
+    suspend fun jobStatus(baseUrl: String, jobId: String): JobStatusResponse
+
+    /** Returns the backend's reported status (e.g. "ok"); throws on network or HTTP errors. */
+    suspend fun health(baseUrl: String): String
+}
+
 /**
  * Thin client for the FastAPI backend:
  *  - POST /analyze      multipart field "files" (one or more)
@@ -31,9 +40,9 @@ class ApiException(message: String, val httpCode: Int? = null) : IOException(mes
 class PortfolioApi(
     private val client: OkHttpClient = defaultClient(),
     private val json: Json = DefaultJson,
-) {
+) : PortfolioBackend {
 
-    suspend fun analyze(baseUrl: String, files: List<StatementFile>): UploadResponse =
+    override suspend fun analyze(baseUrl: String, files: List<StatementFile>): UploadResponse =
         withContext(Dispatchers.IO) {
             require(files.isNotEmpty()) { "No files selected" }
             val body = MultipartBody.Builder().setType(MultipartBody.FORM).apply {
@@ -49,10 +58,18 @@ class PortfolioApi(
             execute(request) { json.decodeFromString(UploadResponse.serializer(), it) }
         }
 
-    suspend fun jobStatus(baseUrl: String, jobId: String): JobStatusResponse =
+    override suspend fun jobStatus(baseUrl: String, jobId: String): JobStatusResponse =
         withContext(Dispatchers.IO) {
             val request = Request.Builder().url(endpoint(baseUrl, "jobs", jobId)).get().build()
             execute(request) { json.decodeFromString(JobStatusResponse.serializer(), it) }
+        }
+
+    override suspend fun health(baseUrl: String): String =
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder().url(endpoint(baseUrl, "health")).get().build()
+            execute(request) { body ->
+                runCatching { json.decodeFromString(HealthResponse.serializer(), body).status }.getOrNull() ?: "ok"
+            }
         }
 
     private fun <T> execute(request: Request, decode: (String) -> T): T =

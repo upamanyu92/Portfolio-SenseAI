@@ -17,7 +17,9 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.Clear
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,10 +50,9 @@ import com.portfoliosense.ai.domain.Format
 import com.portfoliosense.ai.domain.HoldingsFilter
 import com.portfoliosense.ai.domain.HoldingsQuery
 import com.portfoliosense.ai.domain.HoldingsSort
+import com.portfoliosense.ai.domain.PortfolioInsights
 import com.portfoliosense.ai.domain.PortfolioSummary
-import com.portfoliosense.ai.domain.invested
-import com.portfoliosense.ai.domain.current
-import com.portfoliosense.ai.domain.pnl
+import com.portfoliosense.ai.domain.pnlOrNull
 import com.portfoliosense.ai.domain.pnlPercent
 import com.portfoliosense.ai.ui.components.AdaptiveTileGrid
 import com.portfoliosense.ai.ui.components.DashboardCard
@@ -60,6 +61,8 @@ import com.portfoliosense.ai.ui.components.Pill
 import com.portfoliosense.ai.ui.components.ScreenHeader
 import com.portfoliosense.ai.ui.components.StatTile
 import com.portfoliosense.ai.ui.components.TypeBadge
+import com.portfoliosense.ai.ui.components.money
+import com.portfoliosense.ai.ui.components.quantity
 import com.portfoliosense.ai.ui.theme.NumericStyle
 import com.portfoliosense.ai.ui.theme.PortfolioTheme
 
@@ -72,6 +75,9 @@ fun HoldingsScreen(
     onSortChange: (HoldingsSort) -> Unit,
     onSearchChange: (String) -> Unit,
     onSelectFiles: () -> Unit,
+    insights: PortfolioInsights = PortfolioInsights.of(holdings),
+    onExportCsv: () -> Unit = {},
+    onShare: () -> Unit = {},
 ) {
     val summary = remember(holdings) { PortfolioSummary.of(holdings) }
     val visible = remember(holdings, query) { query.apply(holdings) }
@@ -86,12 +92,16 @@ fun HoldingsScreen(
         modifier = Modifier.fillMaxSize(),
     ) {
         item(key = "header", span = fullLine) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 ScreenHeader(
                     "Current Holdings",
                     if (isIllustrative) "Sample holdings · upload a statement to see yours" else "All holdings parsed from your statements",
                     Modifier.weight(1f),
                 )
+                IconButton(onClick = onShare) { Icon(Icons.Outlined.Share, contentDescription = "Share portfolio summary") }
+                IconButton(onClick = onExportCsv, enabled = holdings.isNotEmpty()) {
+                    Icon(Icons.Outlined.FileDownload, contentDescription = "Export holdings as CSV")
+                }
                 FilledTonalButton(onClick = onSelectFiles) {
                     Icon(Icons.Outlined.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text("Upload", modifier = Modifier.padding(start = 6.dp))
@@ -105,7 +115,9 @@ fun HoldingsScreen(
         if (visible.isEmpty()) {
             item(key = "empty", span = fullLine) { EmptyNote("No holdings match your filters.") }
         } else {
-            itemsIndexed(visible, key = { i, h -> "${h.isin ?: h.name}#$i" }) { i, h -> HoldingCard(i + 1, h) }
+            itemsIndexed(visible, key = { i, h -> "${h.isin ?: h.name}#$i" }) { i, h ->
+                HoldingCard(i + 1, h, weight = if (insights.hasValues) insights.weightOf(h) else null)
+            }
         }
     }
 }
@@ -114,9 +126,9 @@ fun HoldingsScreen(
 private fun SummaryTiles(s: PortfolioSummary) {
     val f = PortfolioTheme.finance
     val tiles = listOf(
-        Triple("Total Invested", Format.inr(s.invested), null),
-        Triple("Current Value", Format.inr(s.current), null),
-        Triple("Overall P&L", "${Format.inr(s.pnl)} (${Format.percent(s.pnlPercent)})", f.pnl(s.pnl)),
+        Triple("Total Invested", money(s.invested), null),
+        Triple("Current Value", money(s.current), null),
+        Triple("Overall P&L", "${money(s.pnl)} (${Format.percent(s.pnlPercent)})", f.pnl(s.pnl)),
         Triple("Holdings", s.count.toString(), null),
         Triple("Stocks", s.stocks.toString(), null),
         Triple("Mutual Funds", s.mutualFunds.toString(), null),
@@ -211,7 +223,7 @@ private fun Controls(
 }
 
 @Composable
-private fun HoldingCard(index: Int, h: Holding) {
+private fun HoldingCard(index: Int, h: Holding, weight: Double?) {
     val cs = MaterialTheme.colorScheme
     val f = PortfolioTheme.finance
     DashboardCard(title = null) {
@@ -222,19 +234,20 @@ private fun HoldingCard(index: Int, h: Holding) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     TypeBadge(h.instrumentType)
                     h.category?.takeIf { it.isNotBlank() }?.let { Pill(it, cs.surfaceContainerHigh, cs.onSurfaceVariant) }
+                    weight?.let { Pill("${Format.percent(it * 100).removePrefix("+")} of portfolio", cs.primaryContainer, cs.onPrimaryContainer) }
                 }
             }
         }
         AdaptiveTileGrid(count = 4, minTileWidth = 120.dp, spacing = 8.dp) { i, mod ->
             when (i) {
-                0 -> Metric("Quantity", Format.quantity(h.quantity), mod)
-                1 -> Metric("Invested", Format.inr(h.invested.takeIf { it != 0.0 }), mod)
-                2 -> Metric("Current", Format.inr(h.current.takeIf { it != 0.0 }), mod)
+                0 -> Metric("Quantity", quantity(h.quantity), mod)
+                1 -> Metric("Invested", money(h.investedValue), mod)
+                2 -> Metric("Current", money(h.currentValue), mod)
                 else -> Metric(
                     "P&L",
-                    Format.inr(h.pnl) + (h.pnlPercent?.let { " (${Format.percent(it)})" } ?: ""),
+                    money(h.pnlOrNull) + (h.pnlPercent?.let { " (${Format.percent(it)})" } ?: ""),
                     mod,
-                    f.pnl(h.pnl),
+                    f.pnl(h.pnlOrNull),
                 )
             }
         }

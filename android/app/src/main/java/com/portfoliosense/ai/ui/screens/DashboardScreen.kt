@@ -32,6 +32,11 @@ import androidx.compose.ui.unit.dp
 import com.portfoliosense.ai.data.Holding
 import com.portfoliosense.ai.domain.DashboardState
 import com.portfoliosense.ai.domain.Format
+import com.portfoliosense.ai.domain.InsightAlert
+import com.portfoliosense.ai.domain.PortfolioInsights
+import com.portfoliosense.ai.domain.PortfolioSummary
+import com.portfoliosense.ai.domain.PortfolioTrend
+import com.portfoliosense.ai.domain.pnlPercent
 import com.portfoliosense.ai.domain.Recommendation
 import com.portfoliosense.ai.domain.RiskFlag
 import com.portfoliosense.ai.domain.Severity
@@ -47,6 +52,9 @@ import com.portfoliosense.ai.ui.components.MeterBar
 import com.portfoliosense.ai.ui.components.Pill
 import com.portfoliosense.ai.ui.components.PriorityBadge
 import com.portfoliosense.ai.ui.components.PulseBars
+import com.portfoliosense.ai.ui.components.Sparkline
+import com.portfoliosense.ai.ui.components.money
+import com.portfoliosense.ai.ui.components.quantity
 import com.portfoliosense.ai.ui.components.TypeBadge
 import com.portfoliosense.ai.ui.components.UploadCard
 import com.portfoliosense.ai.ui.components.actionColor
@@ -77,31 +85,42 @@ fun DashboardScreen(
         verticalItemSpacing = DashboardGrid.spacing,
         modifier = Modifier.fillMaxSize(),
     ) {
+        val insights = d.insights
+        // Sample state keeps the web dashboard's illustrative charts; real data gets value-based titles.
+        val realAllocation = insights.hasValues && !d.isIllustrative
+        // First-time users see the upload call-to-action first; returning users see their numbers.
+        val uploadFirst = !state.hasAnalysis
         item(key = "header", span = StaggeredGridItemSpan.FullLine) {
             ReportHeader(state)
         }
-        item(key = "upload") {
-            UploadCard(onSelectFiles = onSelectFiles, enabled = state.progressMessage == null)
+        if (uploadFirst) {
+            item(key = "upload") { UploadCard(onSelectFiles = onSelectFiles, enabled = state.progressMessage == null) }
+            item(key = "activity") { ActivityCard(state) }
         }
-        item(key = "activity") {
-            DashboardCard("Recent Activity") {
-                if (state.activity.isEmpty()) {
-                    EmptyNote("No recent uploads")
-                } else {
-                    state.activity.forEach { ActivityRow(it) }
-                }
-            }
+        if (insights.hasValues) {
+            item(key = "value") { PortfolioValueCard(d, state.trend) }
         }
         item(key = "health") { HealthCard(d) }
+        if (insights.hasValues) {
+            item(key = "diversification") { DiversificationCard(insights) }
+            item(key = "checks") { PortfolioChecksCard(insights.alerts) }
+        }
         item(key = "allocation") {
-            DashboardCard("Asset Allocation") {
-                DonutWithLegend(d.allocation, centerTitle = "${d.allocation.size}", centerSubtitle = "segments")
+            DashboardCard(if (realAllocation) "Holdings Allocation" else "Asset Allocation") {
+                DonutWithLegend(
+                    d.allocation,
+                    centerTitle = if (realAllocation) "${d.holdings.size}" else "${d.allocation.size}",
+                    centerSubtitle = if (realAllocation) "holdings" else "segments",
+                )
             }
         }
         item(key = "transparency") {
-            DashboardCard("Asset Transparency") {
+            DashboardCard(if (realAllocation) "Asset Class Mix" else "Asset Transparency") {
                 DonutWithLegend(d.transparency, centerTitle = "${d.transparency.firstOrNull()?.percent ?: 0}%", centerSubtitle = d.transparency.firstOrNull()?.label)
             }
+        }
+        if (insights.winners.isNotEmpty() || insights.laggards.isNotEmpty()) {
+            item(key = "movers") { WinnersLaggardsCard(insights) }
         }
         item(key = "pulse") { PulseCard(d) }
         item(key = "suggestions") {
@@ -113,6 +132,161 @@ fun DashboardScreen(
         }
         item(key = "holdings") { HoldingsMiniCard(d.holdings, onViewAllHoldings) }
         item(key = "recs") { RecommendationsCard(d.recommendations) }
+        if (!uploadFirst) {
+            item(key = "upload") { UploadCard(onSelectFiles = onSelectFiles, enabled = state.progressMessage == null) }
+            item(key = "activity") { ActivityCard(state) }
+        }
+    }
+}
+
+@Composable
+private fun ActivityCard(state: AppUiState) {
+    DashboardCard("Recent Activity") {
+        if (state.activity.isEmpty()) {
+            EmptyNote("No recent uploads")
+        } else {
+            state.activity.forEach { ActivityRow(it) }
+        }
+    }
+}
+
+@Composable
+private fun PortfolioValueCard(d: DashboardState, trend: PortfolioTrend?) {
+    val cs = MaterialTheme.colorScheme
+    val f = PortfolioTheme.finance
+    val s = PortfolioSummary.of(d.holdings)
+    DashboardCard("Portfolio Value", highlighted = true) {
+        Text(money(s.current), style = MaterialTheme.typography.headlineMedium.merge(NumericStyle))
+        if (s.hasPnl) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(money(s.pnl), style = MaterialTheme.typography.titleMedium.merge(NumericStyle), color = f.pnl(s.pnl))
+                Pill(
+                    Format.percent(s.pnlPercent),
+                    container = if (s.pnl >= 0) f.gainContainer else f.lossContainer,
+                    content = f.pnl(s.pnl),
+                )
+                Text("overall", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+        }
+        Text("Invested ${money(s.invested)} · ${s.count} holdings", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        if (trend != null) {
+            HorizontalDivider(color = cs.outlineVariant)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Since last analysis", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f))
+                Text(
+                    money(trend.valueChange) + (trend.valueChangePercent?.let { " (${Format.percent(it)})" } ?: ""),
+                    style = MaterialTheme.typography.labelLarge.merge(NumericStyle),
+                    color = f.pnl(trend.valueChange),
+                )
+            }
+            Sparkline(trend.points, color = if (trend.valueChange >= 0) f.gain else f.loss)
+            if (trend.healthChange != 0) {
+                Text(
+                    "Health score ${if (trend.healthChange > 0) "up" else "down"} ${kotlin.math.abs(trend.healthChange)} points",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiversificationCard(i: PortfolioInsights) {
+    val cs = MaterialTheme.colorScheme
+    val top = i.byHolding.firstOrNull()
+    DashboardCard("Diversification") {
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("${i.diversificationScore}", style = MaterialTheme.typography.displaySmall.merge(NumericStyle))
+            Text("/ 100", style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+        }
+        MeterBar(i.diversificationScore / 100f)
+        Text(
+            "Behaves like ${"%.1f".format(i.effectiveHoldings)} equally weighted holdings · 100 = 10 or more.",
+            style = MaterialTheme.typography.bodySmall,
+            color = cs.onSurfaceVariant,
+        )
+        HorizontalDivider(color = cs.outlineVariant)
+        if (top != null) MetricRow("Largest: ${top.label}", pct(top.weight))
+        MetricRow("Top 3 holdings", pct(i.top3Weight))
+        i.byType.forEach { MetricRow(it.label, pct(it.weight)) }
+    }
+}
+
+private fun pct(w: Double) = Format.percent(w * 100).removePrefix("+")
+
+@Composable
+private fun MetricRow(label: String, value: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium.merge(NumericStyle),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+    }
+}
+
+@Composable
+private fun PortfolioChecksCard(alerts: List<InsightAlert>) {
+    val f = PortfolioTheme.finance
+    val cs = MaterialTheme.colorScheme
+    DashboardCard(
+        "Portfolio Checks",
+        trailing = { Pill("On-device", cs.surfaceContainerHigh, cs.onSurfaceVariant) },
+    ) {
+        if (alerts.isEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = f.gain, modifier = Modifier.size(18.dp))
+                Text("No concentration or allocation issues found.", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        alerts.forEach { a ->
+            val color = when (a.severity) {
+                Severity.HIGH -> f.loss
+                Severity.MEDIUM -> f.warn
+                Severity.LOW -> f.hold
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+                Box(Modifier.padding(top = 6.dp)) { LegendDot(color, 8.dp) }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(a.title, style = MaterialTheme.typography.bodyMedium)
+                    Text(a.detail, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                }
+            }
+        }
+        Text("Rule-based checks, not investment advice.", style = MaterialTheme.typography.labelSmall, color = f.textDim)
+    }
+}
+
+@Composable
+private fun WinnersLaggardsCard(i: PortfolioInsights) {
+    val cs = MaterialTheme.colorScheme
+    DashboardCard("Winners & Laggards") {
+        MoverSection("Top performers", i.winners)
+        if (i.winners.isNotEmpty() && i.laggards.isNotEmpty()) HorizontalDivider(color = cs.outlineVariant)
+        MoverSection("Laggards", i.laggards)
+    }
+}
+
+@Composable
+private fun MoverSection(title: String, holdings: List<Holding>) {
+    if (holdings.isEmpty()) return
+    val f = PortfolioTheme.finance
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        holdings.forEach { h ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(h.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(
+                    Format.percent(h.pnlPercent),
+                    style = MaterialTheme.typography.labelLarge.merge(NumericStyle),
+                    color = f.pnl(h.pnlPercent),
+                )
+            }
+        }
     }
 }
 
@@ -244,13 +418,13 @@ private fun HoldingsMiniCard(holdings: List<Holding>, onViewAll: () -> Unit) {
                         Text(h.name.ifBlank { "–" }, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             TypeBadge(h.instrumentType)
-                            Text("Qty ${Format.quantity(h.quantity)}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                            Text("Qty ${quantity(h.quantity)}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                         }
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text(Format.inr(h.currentValue), style = MaterialTheme.typography.bodyMedium.merge(NumericStyle))
+                        Text(money(h.currentValue), style = MaterialTheme.typography.bodyMedium.merge(NumericStyle))
                         Text(
-                            "Inv. ${Format.inr(h.investedValue)}",
+                            "Inv. ${money(h.investedValue)}",
                             style = MaterialTheme.typography.bodySmall.merge(NumericStyle),
                             color = cs.onSurfaceVariant,
                         )

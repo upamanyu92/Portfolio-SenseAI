@@ -17,6 +17,18 @@ object Format {
         return sign + "₹" + groupIndian(intPart) + if (fraction.isNotEmpty()) ".$fraction" else ""
     }
 
+    /** Compact lakh/crore form for large projections, e.g. ₹11.62 L, ₹1.25 Cr. */
+    fun inrCompact(value: Double?): String {
+        if (value == null || !value.isFinite()) return "–"
+        val sign = if (value < 0) "-" else ""
+        val a = kotlin.math.abs(value)
+        return when {
+            a >= 1e7 -> sign + "₹" + String.format(Locale.ROOT, "%.2f", a / 1e7) + " Cr"
+            a >= 1e5 -> sign + "₹" + String.format(Locale.ROOT, "%.2f", a / 1e5) + " L"
+            else -> inr(Math.round(value).toDouble())
+        }
+    }
+
     private fun groupIndian(digits: String): String {
         if (digits.length <= 3) return digits
         val head = digits.dropLast(3)

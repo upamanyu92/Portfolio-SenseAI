@@ -7,10 +7,14 @@ const val TYPE_MUTUAL_FUND = "mutual_fund"
 
 val Holding.invested: Double get() = investedValue ?: 0.0
 val Holding.current: Double get() = currentValue ?: 0.0
-val Holding.pnl: Double get() = current - invested
+/** Unrealised P&L, or null when either the invested or the current value is unknown. */
+val Holding.pnlOrNull: Double?
+    get() = if (investedValue != null && currentValue != null) currentValue - investedValue else null
 
-/** P&L % relative to invested value, or null when invested value is unknown. */
-val Holding.pnlPercent: Double? get() = if (invested > 0) pnl / invested * 100 else null
+val Holding.pnl: Double get() = pnlOrNull ?: 0.0
+
+/** P&L % relative to invested value, or null when it can't be computed. */
+val Holding.pnlPercent: Double? get() = pnlOrNull?.takeIf { invested > 0 }?.let { it / invested * 100 }
 
 data class PortfolioSummary(
     val invested: Double,
@@ -18,18 +22,27 @@ data class PortfolioSummary(
     val count: Int,
     val stocks: Int,
     val mutualFunds: Int,
+    /** P&L over holdings where both invested and current values are known. */
+    val pnl: Double,
+    /** Invested value of those same holdings — the base for [pnlPercent]. */
+    val pnlBasis: Double,
 ) {
-    val pnl: Double get() = current - invested
-    val pnlPercent: Double get() = if (invested > 0) pnl / invested * 100 else 0.0
+    val hasPnl: Boolean get() = pnlBasis > 0
+    val pnlPercent: Double get() = if (pnlBasis > 0) pnl / pnlBasis * 100 else 0.0
 
     companion object {
-        fun of(holdings: List<Holding>) = PortfolioSummary(
-            invested = holdings.sumOf { it.invested },
-            current = holdings.sumOf { it.current },
-            count = holdings.size,
-            stocks = holdings.count { it.instrumentType == TYPE_STOCK },
-            mutualFunds = holdings.count { it.instrumentType == TYPE_MUTUAL_FUND },
-        )
+        fun of(holdings: List<Holding>): PortfolioSummary {
+            val priced = holdings.filter { it.pnlOrNull != null }
+            return PortfolioSummary(
+                invested = holdings.sumOf { it.invested },
+                current = holdings.sumOf { it.current },
+                count = holdings.size,
+                stocks = holdings.count { it.instrumentType == TYPE_STOCK },
+                mutualFunds = holdings.count { it.instrumentType == TYPE_MUTUAL_FUND },
+                pnl = priced.sumOf { it.pnl },
+                pnlBasis = priced.sumOf { it.invested },
+            )
+        }
     }
 }
 
