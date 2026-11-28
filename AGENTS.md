@@ -45,7 +45,7 @@
 
 ## Deployment and env
 - `.env.example` shows the core env vars: `REDIS_URL`, `CLOUD_LLM_ENDPOINT`, `CLOUD_LLM_API_KEY`, `CLOUD_LLM_MODEL`. `ANTHROPIC_API_KEY` is also supported when using the Anthropic provider.
-- `app/main.py` loads `.env.local` first (if present), then `.env`; `.env.local` wins and is never committed. Use it for local Ollama or dev overrides (e.g. point `CLOUD_LLM_ENDPOINT` at `http://localhost:11434/api/generate`).
+- `app/main.py` loads `.env.local` if present, otherwise `.env` (only the first file found is read; real environment variables always win). `.env.local` is git-ignored and must never be committed — deployments build from the repo, so a committed copy would leak dev settings into production. Use it for local Ollama or dev overrides; `.env.example` has a commented Ollama block to copy.
 - `render.yaml` defines three services: web (`gunicorn ... app.main:app`), worker (`arq app.worker.WorkerSettings`), and internal Redis. Keep web/worker changes compatible with that split deployment.
 - `WorkerSettings.max_jobs = 1` in `app/worker.py` is intentional; if you raise concurrency, review parser memory usage and job isolation first.
 
