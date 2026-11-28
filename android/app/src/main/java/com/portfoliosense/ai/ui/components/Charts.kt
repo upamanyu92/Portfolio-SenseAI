@@ -41,7 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.portfoliosense.ai.domain.HealthStatus
+import com.portfoliosense.ai.domain.SentimentBand
 import com.portfoliosense.ai.domain.MarketData
 import com.portfoliosense.ai.domain.Pulse
 import com.portfoliosense.ai.domain.Slice
@@ -65,27 +65,39 @@ private fun rememberEntryProgress(key: Any?, durationMs: Int = 700): Float {
 }
 
 @Composable
-fun healthStatusColor(status: HealthStatus): Color {
+fun sentimentColor(band: SentimentBand): Color {
     val f = PortfolioTheme.finance
-    return when (status) {
-        HealthStatus.OPTIMIZED -> f.gain
-        HealthStatus.MODERATE -> f.warn
-        HealthStatus.NEEDS_ATTENTION -> f.loss
+    return when (band) {
+        SentimentBand.BULLISH -> f.gain
+        SentimentBand.NEUTRAL -> f.hold
+        SentimentBand.BEARISH -> f.loss
+        SentimentBand.BASELINE -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 }
 
-/** 270° gauge, matching the web dashboard's health score dial. */
+/** 270° dial for the AI sentiment score, matching the web dashboard's gauge. */
 @Composable
-fun HealthGauge(score: Int, status: HealthStatus, modifier: Modifier = Modifier, diameter: Dp = 184.dp) {
+fun SentimentGauge(score: Int, band: SentimentBand, modifier: Modifier = Modifier, diameter: Dp = 184.dp) {
     val target = score.coerceIn(0, 100) / 100f
     val entry = rememberEntryProgress(score)
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
-    val statusColor = healthStatusColor(status)
+    val statusColor = sentimentColor(band)
+    // The offline baseline isn't an assessment, so it's drawn muted rather than in the accent gradient.
+    val arcBrush = if (band == SentimentBand.BASELINE) {
+        androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f))
+    } else {
+        Brush.linearGradient(listOf(Violet700, Violet400, Cyan400))
+    }
+    val description = if (band == SentimentBand.BASELINE) {
+        "AI sentiment not assessed, offline baseline $score"
+    } else {
+        "AI sentiment $score out of 100, ${band.label.lowercase()}"
+    }
 
     Box(
         modifier = modifier
             .size(diameter)
-            .semantics { contentDescription = "Portfolio health score $score out of 100, ${status.label}" },
+            .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -94,7 +106,7 @@ fun HealthGauge(score: Int, status: HealthStatus, modifier: Modifier = Modifier,
             val arc = Size(size.width - stroke, size.height - stroke)
             drawArc(track, 135f, 270f, false, Offset(inset, inset), arc, style = Stroke(stroke, cap = StrokeCap.Round))
             drawArc(
-                brush = Brush.linearGradient(listOf(Violet700, Violet400, Cyan400)),
+                brush = arcBrush,
                 startAngle = 135f,
                 sweepAngle = 270f * target * entry,
                 useCenter = false,
@@ -111,7 +123,7 @@ fun HealthGauge(score: Int, status: HealthStatus, modifier: Modifier = Modifier,
             )
             Text("$score / 100", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(6.dp))
-            Pill(status.label, container = statusColor.copy(alpha = 0.16f), content = statusColor)
+            Pill(band.label, container = statusColor.copy(alpha = 0.16f), content = statusColor)
         }
     }
 }

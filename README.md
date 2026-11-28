@@ -36,4 +36,14 @@ A native Android 16+ client (Kotlin, Jetpack Compose, Material 3, dark/violet th
 
 ## Deployment
 
-`render.yaml` defines web + worker + internal redis services suitable for Render free tier deployment.
+Production is a single Render web service (`Portfolio-SenseAI`) that also runs the queue worker
+(`RUN_WORKER_IN_PROCESS=true`), backed by a free Render Key Value instance (`portfoliosense-queue`).
+The AI model is NVIDIA Nemotron via NVIDIA's OpenAI-compatible API.
+
+GitHub Actions (`.github/workflows/deploy.yml`) is the only deploy path: every PR and push runs the
+backend tests; pushes to `main` then sync runtime config and the `NVIDIA_API_KEY` secret to Render,
+deploy the tested commit, and smoke-test `/health`, the queue and a real AI analysis. Repository
+secrets required: `NVIDIA_API_KEY`, `RENDER_API_KEY`.
+
+
+`render.yaml` describes the alternative split layout (web + separate `arq` worker + Redis). Render background workers need a paid plan; with it, drop `RUN_WORKER_IN_PROCESS` and run the worker service instead.

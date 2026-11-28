@@ -57,6 +57,9 @@ object Format {
         }
     }
 
-    fun providerLabel(provider: String?): String =
-        provider?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() } ?: "–"
+    fun providerLabel(provider: String?): String = when {
+        provider.isNullOrBlank() -> "–"
+        provider == "fallback" -> "Offline (no AI)"
+        else -> provider.replaceFirstChar { it.uppercase() }
+    }
 }

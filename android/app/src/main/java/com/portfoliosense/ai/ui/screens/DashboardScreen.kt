@@ -46,7 +46,7 @@ import com.portfoliosense.ai.ui.components.ActivityRow
 import com.portfoliosense.ai.ui.components.DashboardCard
 import com.portfoliosense.ai.ui.components.DonutWithLegend
 import com.portfoliosense.ai.ui.components.EmptyNote
-import com.portfoliosense.ai.ui.components.HealthGauge
+import com.portfoliosense.ai.ui.components.SentimentGauge
 import com.portfoliosense.ai.ui.components.LegendDot
 import com.portfoliosense.ai.ui.components.MeterBar
 import com.portfoliosense.ai.ui.components.Pill
@@ -100,7 +100,7 @@ fun DashboardScreen(
         if (insights.hasValues) {
             item(key = "value") { PortfolioValueCard(d, state.trend) }
         }
-        item(key = "health") { HealthCard(d) }
+        item(key = "sentiment") { SentimentCard(d) }
         if (insights.hasValues) {
             item(key = "diversification") { DiversificationCard(insights) }
             item(key = "checks") { PortfolioChecksCard(insights.alerts) }
@@ -180,9 +180,9 @@ private fun PortfolioValueCard(d: DashboardState, trend: PortfolioTrend?) {
                 )
             }
             Sparkline(trend.points, color = if (trend.valueChange >= 0) f.gain else f.loss)
-            if (trend.healthChange != 0) {
+            if (trend.sentimentComparable && trend.sentimentChange != 0) {
                 Text(
-                    "Health score ${if (trend.healthChange > 0) "up" else "down"} ${kotlin.math.abs(trend.healthChange)} points",
+                    "AI sentiment ${if (trend.sentimentChange > 0) "up" else "down"} ${kotlin.math.abs(trend.sentimentChange)} points",
                     style = MaterialTheme.typography.bodySmall,
                     color = cs.onSurfaceVariant,
                 )
@@ -295,25 +295,40 @@ private fun ReportHeader(state: AppUiState) {
     val cs = MaterialTheme.colorScheme
     val relative = rememberRelativeTime(state.lastAnalyzedAtMillis)
     Column(Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Portfolio Health & Allocation Snapshot", style = MaterialTheme.typography.labelLarge, color = cs.primary)
+        Text("Portfolio Snapshot & Allocation", style = MaterialTheme.typography.labelLarge, color = cs.primary)
         Text("YOUR PORTFOLIO REPORT", style = MaterialTheme.typography.headlineMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (state.dashboard.isIllustrative) {
                 Pill("Sample data · upload a statement", cs.surfaceContainerHigh, cs.onSurfaceVariant)
             } else {
                 Pill("Last analyzed: ${relative ?: "–"}", cs.primaryContainer, cs.onPrimaryContainer)
-                Pill("AI: ${Format.providerLabel(state.lastResult?.provider)}", cs.secondaryContainer, cs.onSecondaryContainer)
+                if (state.dashboard.isBaseline) {
+                    Pill("Offline · no AI model", cs.surfaceContainerHigh, cs.onSurfaceVariant)
+                } else {
+                    Pill("AI: ${Format.providerLabel(state.lastResult?.provider)}", cs.secondaryContainer, cs.onSecondaryContainer)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun HealthCard(d: DashboardState) {
-    DashboardCard("Portfolio Health Score") {
+private fun SentimentCard(d: DashboardState) {
+    DashboardCard("AI Sentiment Score") {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            HealthGauge(score = d.healthScore, status = d.healthStatus)
+            SentimentGauge(score = d.sentimentScore, band = d.sentimentBand)
         }
+        Text(
+            when {
+                d.isIllustrative -> "Sample data — upload a statement for an AI outlook on your holdings."
+                d.isBaseline -> "Offline mode: a fixed baseline, not an assessment. Configure an AI provider for a real outlook."
+                else -> "The AI's outlook on your holdings, based only on the statements you uploaded."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 

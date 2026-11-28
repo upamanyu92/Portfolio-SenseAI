@@ -40,7 +40,7 @@ class ExportTest {
     }
 
     private val result = AnalysisResult(
-        provider = "fallback",
+        provider = "cloud",
         sentimentScore = 66,
         confidenceScore = 80,
         suggestedMove = "Trim IT overweight",
@@ -57,12 +57,15 @@ class ExportTest {
         val at = 1_795_867_200_000L // 28 Nov 2026 (UTC)
         val full = PortfolioReport.text(state, at, ZoneOffset.UTC, includeAmounts = true)
         assertTrue(full, full.startsWith("PortfolioSense AI — portfolio summary (28 Nov 2026)"))
-        assertTrue(full.contains("Health score: 66/100 (MODERATE)"))
+        assertTrue(full.contains("AI sentiment: 66/100 (bullish)"))
         assertTrue(full.contains("Value: ₹58,550 · Invested: ₹53,000 · P&L: ₹5,550 (+10.47%)"))
         assertTrue(full.contains("Holdings: 2 (2 stocks, 0 mutual funds)"))
         assertTrue(full.contains("Asset mix: Equity 100%"))
         assertTrue(full.contains("AI suggestion: Trim IT overweight"))
         assertTrue(full.trimEnd().endsWith("not investment advice."))
+
+        val offline = PortfolioReport.text(PortfolioMapper.toState(result.copy(provider = "fallback")), at, ZoneOffset.UTC)
+        assertTrue(offline.contains("AI sentiment: not assessed (offline mode)"))
 
         val hidden = PortfolioReport.text(state, at, ZoneOffset.UTC, includeAmounts = false)
         assertFalse(hidden, hidden.contains("₹"))

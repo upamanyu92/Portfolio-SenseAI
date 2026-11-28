@@ -44,14 +44,14 @@ def _fallback_analysis(sanitized_text: str) -> Dict[str, Any]:
         "sentiment_score": sentiment,
         "confidence_score": confidence,
         "logic_breakdown": (
-            "Detected possible ticker symbols from the uploaded statement and "
-            "applied a conservative baseline sentiment because live market "
-            "news was not queried in fallback mode."
+            "Offline estimate: detected possible ticker symbols in the uploaded "
+            "statement and applied a fixed baseline sentiment. No AI model, news "
+            "or market data was used."
         ),
         "data_verifier": [],
         "suggested_move": "Review sector concentration and rebalance into diversified ETFs.",
         "portfolio_diagnosis": None,
-        "risk_flags": ["Running in offline fallback mode — live market data unavailable"],
+        "risk_flags": ["Offline fallback mode — no AI model assessed this portfolio"],
         "top_actions": [],
     }
 
@@ -60,8 +60,12 @@ def _is_valid_analysis(analysis: Any) -> bool:
     return isinstance(analysis, dict) and REQUIRED_ANALYSIS_KEYS.issubset(analysis.keys())
 
 
+_THINK_BLOCK = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+
+
 def _parse_json_from_text_block(text: str) -> Any:
-    text = (text or "").strip()
+    # Reasoning models may inline their chain of thought; it can contain braces.
+    text = _THINK_BLOCK.sub("", text or "").strip()
     if not text:
         return None
 
@@ -91,6 +95,22 @@ def _extract_analysis_payload(data: Any) -> Dict[str, Any] | None:
     if _is_valid_analysis(analysis):
         return analysis
 
+    # OpenAI-compatible /chat/completions (NVIDIA NIM, OpenAI, Groq, OpenRouter, ...).
+    # Only message.content is used; reasoning_content (model "thinking") is ignored.
+    choices = data.get("choices")
+    if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+        message = choices[0].get("message") or {}
+        text = message.get("content")
+        if isinstance(text, list):  # content parts
+            text = "".join(part.get("text", "") for part in text if isinstance(part, dict))
+        parsed = _parse_json_from_text_block(text if isinstance(text, str) else "")
+        if isinstance(parsed, dict):
+            if _is_valid_analysis(parsed):
+                return parsed
+            nested = parsed.get("analysis")
+            if _is_valid_analysis(nested):
+                return nested
+
     # Anthropic /v1/messages text blocks.
     content = data.get("content")
     if isinstance(content, list):
@@ -106,6 +126,24 @@ def _extract_analysis_payload(data: Any) -> Dict[str, Any] | None:
                     return nested
 
     return None
+
+
+def _is_openai_chat_endpoint(endpoint: str) -> bool:
+    """OpenAI-compatible chat API: a .../chat/completions URL or an SDK-style .../v1 base URL."""
+    path = endpoint.split("?", 1)[0].rstrip("/")
+    return path.endswith("/chat/completions") or path.endswith("/v1")
+
+
+def _openai_chat_url(endpoint: str) -> str:
+    path = endpoint.rstrip("/")
+    return path if path.endswith("/chat/completions") else f"{path}/chat/completions"
+
+
+def _env_flag(name: str) -> bool | None:
+    raw = os.getenv(name)
+    if raw is None or raw.strip() == "":
+        return None
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
 def _is_ollama_endpoint(endpoint: str) -> bool:
@@ -216,6 +254,11 @@ async def get_portfolio_analysis(
 
     use_anthropic = bool(anthropic_api_key and (not endpoint or "anthropic.com" in endpoint))
     use_ollama = bool(endpoint and _is_ollama_endpoint(endpoint))
+    use_openai_chat = bool(
+        endpoint and not use_anthropic and not use_ollama and _is_openai_chat_endpoint(endpoint)
+    )
+    if use_openai_chat:
+        endpoint = _openai_chat_url(endpoint)
 
     if use_anthropic:
         endpoint = endpoint or "https://api.anthropic.com/v1/messages"
@@ -244,7 +287,8 @@ async def get_portfolio_analysis(
 
     prompt = (
         "You are a portfolio analyst. Prioritize accuracy with concise output. "
-        "Use only provided data. If uncertain, lower confidence_score. "
+        "Use only provided data. You have no access to news, live prices or market data, "
+        "so never claim to have used them. If uncertain, lower confidence_score. "
         "Focus on concentration risk, loss control, and high-probability improvements.\n\n"
         f"DATA:\n{compact_input}\n\n{json_instruction}"
     )
@@ -268,6 +312,29 @@ async def get_portfolio_analysis(
             "anthropic-version": "2023-06-01",
             "content-type": "application/json",
         }
+    elif use_openai_chat:
+        max_tokens = int(os.getenv("CLOUD_LLM_MAX_TOKENS", "1500"))
+        payload = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": "You are a careful portfolio analyst. Reply with JSON only."},
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": float(os.getenv("CLOUD_LLM_TEMPERATURE", "0.2")),
+            "top_p": 0.95,
+            "max_tokens": max_tokens,
+            "stream": False,
+        }
+        # Reasoning toggle for models that support it (e.g. NVIDIA Nemotron). Only sent when
+        # configured, because strict OpenAI-compatible servers reject unknown fields.
+        thinking = _env_flag("CLOUD_LLM_ENABLE_THINKING")
+        if thinking is not None:
+            payload["chat_template_kwargs"] = {"enable_thinking": thinking}
+            if thinking:
+                budget = int(os.getenv("CLOUD_LLM_REASONING_BUDGET", "4096"))
+                payload["reasoning_budget"] = budget
+                payload["max_tokens"] = max_tokens + budget
+        headers = {"Authorization": f"Bearer {api_key}", "content-type": "application/json"}
     else:
         payload = {
             "model": model,

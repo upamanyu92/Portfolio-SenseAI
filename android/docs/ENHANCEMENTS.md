@@ -29,7 +29,7 @@ dates or scheme constituents the backend does not return yet, so they are out of
   (app-private JSON file, atomic writes, excluded from backup). Restored on launch.
 - **Resume after restart**: jobs that were mid-analysis resume polling; interrupted uploads are marked failed.
   `not_found` is treated as terminal (expired/unknown job).
-- **Portfolio trend**: every completed analysis stores a snapshot (value, invested, health); the dashboard
+- **Portfolio trend**: every completed analysis stores a snapshot (value, invested, AI sentiment); the dashboard
   shows change since the previous analysis and a sparkline.
 - **Clear saved data** in Account.
 

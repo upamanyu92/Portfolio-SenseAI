@@ -1,4 +1,6 @@
 __pycache__/
 *.py[cod]
 .env
+# Local developer overrides (loaded by app/main.py before .env); never commit.
+.env.local
 .venv/

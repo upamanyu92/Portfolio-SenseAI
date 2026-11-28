@@ -64,7 +64,7 @@ fun LearnScreen(state: AppUiState) {
         if (holdings.isEmpty()) {
             emptyList()
         } else {
-            LearnContent.relevantTopics(holdings, state.lastResult?.riskFlags.orEmpty(), state.dashboard.healthScore)
+            LearnContent.relevantTopics(holdings, state.lastResult?.riskFlags.orEmpty(), state.dashboard.sentimentScore)
         }
     }
     val leadingItems = 1 + if (personalised.isNotEmpty()) 1 else 0

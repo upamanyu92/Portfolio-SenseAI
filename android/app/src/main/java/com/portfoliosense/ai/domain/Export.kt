@@ -65,7 +65,13 @@ object PortfolioReport {
         val date = dateFormat.format(Instant.ofEpochMilli(generatedAtMillis).atZone(zone))
         return buildString {
             appendLine("PortfolioSense AI — portfolio summary (${if (state.isIllustrative) "sample data, " else ""}$date)")
-            appendLine("Health score: ${state.healthScore}/100 (${state.healthStatus.label})")
+            appendLine(
+                if (state.isBaseline) {
+                    "AI sentiment: not assessed (offline mode)"
+                } else {
+                    "AI sentiment: ${state.sentimentScore}/100 (${state.sentimentBand.label.lowercase()})"
+                },
+            )
             if (i.hasValues) {
                 val pnl = if (s.hasPnl) "P&L: ${Format.inr(s.pnl)} (${Format.percent(s.pnlPercent)})" else null
                 if (includeAmounts) {

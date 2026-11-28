@@ -32,18 +32,53 @@ ALLOWED_EXTENSIONS = {".pdf", ".xlsx", ".docx"}
 logger = logging.getLogger(__name__)
 
 
+def _env_true(name: str) -> bool:
+    return os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+async def _start_in_process_worker():
+    """Run the ARQ worker inside this web process (single-service deployments such as a free
+    Render web service). The standalone `arq app.worker.WorkerSettings` process is still the
+    default; this only runs when RUN_WORKER_IN_PROCESS is true. The worker gets its own Redis
+    pool so shutting it down never closes the pool the request handlers use."""
+    from arq.worker import create_worker
+
+    from app.worker import WorkerSettings
+
+    worker = create_worker(WorkerSettings, handle_signals=False)
+    task = asyncio.create_task(worker.async_run(), name="arq-in-process-worker")
+    logger.info("Started in-process ARQ worker")
+    return worker, task
+
+
+async def _stop_in_process_worker(worker, task) -> None:
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    except Exception:  # pragma: no cover - already logged by arq
+        logger.exception("In-process worker stopped with an error")
+    await worker.close()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     redis_url = os.getenv("REDIS_URL")
     app.state.redis = None
+    in_process = None
     if redis_url:
         try:
             app.state.redis = await create_pool(RedisSettings.from_dsn(redis_url))
         except (RedisError, OSError):
             logger.exception("Failed to connect to Redis at startup; queue endpoints will return 503")
+    if app.state.redis is not None and _env_true("RUN_WORKER_IN_PROCESS"):
+        in_process = await _start_in_process_worker()
     try:
         yield
     finally:
+        if in_process:
+            await _stop_in_process_worker(*in_process)
         redis = getattr(app.state, "redis", None)
         if redis:
             await redis.close()
