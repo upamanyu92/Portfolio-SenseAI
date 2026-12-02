@@ -24,8 +24,24 @@ android {
         buildConfigField("String", "DEFAULT_API_BASE_URL", "\"http://10.0.2.2:8000\"")
     }
 
+    // Upload-key signing for Play bundles. Secrets are never in git: the Release bundle workflow
+    // decodes the keystore into a temp file and passes these four environment variables.
+    // Without them, release builds stay unsigned (local and PR builds).
+    val uploadKeystorePath: String? = System.getenv("ANDROID_KEYSTORE_FILE")
+    signingConfigs {
+        if (uploadKeystorePath != null) {
+            create("release") {
+                storeFile = file(uploadKeystorePath)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
