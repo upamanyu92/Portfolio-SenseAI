@@ -113,7 +113,8 @@ jobs:
 
       - name: Note unsigned dry run
         if: env.SIGNED != 'true'
-        run: echo "Dry run: bundle built unsigned with versionCode $VERSION_CODE. It is not uploaded." >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "Dry run, bundle built unsigned with versionCode $VERSION_CODE. It is not uploaded." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload bundle
         if: env.SIGNED == 'true'
