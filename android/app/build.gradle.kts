@@ -15,7 +15,8 @@ android {
         // Android 16 (API 36) and newer only.
         minSdk = 36
         targetSdk = 36
-        versionCode = 2
+        // Bump for every Play upload, or pass -PversionCode=N on the command line.
+        versionCode = project.findProperty("versionCode")?.toString()?.toIntOrNull() ?: 2
         versionName = "1.1.0"
 
         // Default backend: the host machine as seen from the Android emulator.
