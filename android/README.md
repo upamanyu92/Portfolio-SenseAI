@@ -92,3 +92,7 @@ app/src/main/java/com/portfoliosense/ai/
   name + category (gold, debt keywords; everything else equity). Thresholds live in `PortfolioInsights`.
 - **Privacy**: app data is excluded from cloud backup and device transfer; optional `FLAG_SECURE`;
   CSV export guards against spreadsheet formula injection.
+
+## Release versioning
+
+`versionCode` defaults to the value in `app/build.gradle.kts` and can be overridden per build, for example `./gradlew bundleRelease -PversionCode=3`. Play rejects an upload whose `versionCode` is not higher than the last one, so bump it (in the file or on the command line) for every upload.
